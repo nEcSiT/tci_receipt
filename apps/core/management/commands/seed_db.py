@@ -1,4 +1,4 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from django.db import transaction
 from apps.accounts.models import User, Role, Permission, UserRole, RolePermission
@@ -99,8 +99,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("✓ Contribution types seeded (including Offering & Welfare)"))
 
         # 4. Seed the Exactly One System Administrator
-        admin_email = settings.SYSTEM_ADMIN_EMAIL
-        admin_password = settings.SYSTEM_ADMIN_INITIAL_PASSWORD
+        admin_email = (settings.SYSTEM_ADMIN_EMAIL or "").strip()
+        admin_password = settings.SYSTEM_ADMIN_INITIAL_PASSWORD or ""
 
         # Verify no other user holds System Administrator role
         existing_admin_assignment = UserRole.objects.filter(role=admin_role).first()
@@ -111,6 +111,10 @@ class Command(BaseCommand):
                 admin_user.save(update_fields=["is_staff"])
             self.stdout.write(f"Existing System Administrator found: {admin_user.email}")
         else:
+            if not admin_email or not admin_password:
+                raise CommandError(
+                    "SYSTEM_ADMIN_EMAIL and SYSTEM_ADMIN_INITIAL_PASSWORD must be configured before seeding the initial System Administrator."
+                )
             admin_user, created = User.objects.get_or_create(
                 email=admin_email,
                 defaults={

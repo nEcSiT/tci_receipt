@@ -12,8 +12,6 @@ env = environ.Env(
     ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     DATABASE_URL=(str, f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
     REDIS_URL=(str, "redis://localhost:6379/0"),
-    CELERY_BROKER_URL=(str, "redis://localhost:6379/0"),
-    CELERY_RESULT_BACKEND=(str, "redis://localhost:6379/0"),
     SYSTEM_ADMIN_EMAIL=(str, ""),
     SYSTEM_ADMIN_INITIAL_PASSWORD=(str, ""),
     SYSTEM_ADMIN_RECOVERY_EMAIL=(str, ""),
@@ -37,17 +35,28 @@ if env_file.exists():
 # Keep the staged portal private until access and upload policy is confirmed.
 REQUISITION_PORTAL_ENABLED = env.bool("REQUISITION_PORTAL_ENABLED", default=False)
 REQUISITION_ACCESS_MAX_AGE = env.int("REQUISITION_ACCESS_MAX_AGE", default=30 * 86400)
-REQUISITION_PRIVATE_STORAGE = BASE_DIR / "private_requisitions"
+REQUISITION_PRIVATE_STORAGE = Path(
+    env("REQUISITION_PRIVATE_STORAGE", default=str(BASE_DIR / "private_requisitions"))
+)
 REQUISITION_UPLOAD_MAX_BYTES = env.int("REQUISITION_UPLOAD_MAX_BYTES", default=5 * 1024 * 1024)
 REQUISITION_UPLOAD_MAX_COUNT = env.int("REQUISITION_UPLOAD_MAX_COUNT", default=10)
 REQUISITION_ORDINARY_AMOUNT_THRESHOLD = env.str("REQUISITION_ORDINARY_AMOUNT_THRESHOLD", default="500.00")
-PUBLIC_APP_URL = env("PUBLIC_APP_URL", default="https://portal.tcihlc.org")
+PUBLIC_APP_URL = env("PUBLIC_APP_URL", default="https://portal.tcihlc.org").strip().rstrip("/")
 
 SECRET_KEY = env("SECRET_KEY")
 if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY must be configured through deployment environment.")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+_railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+if _railway_domain and _railway_domain not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_railway_domain)
+
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+if _railway_domain and f"https://{_railway_domain}" not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{_railway_domain}")
+if PUBLIC_APP_URL.startswith("https://") and PUBLIC_APP_URL.rstrip("/") not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(PUBLIC_APP_URL.rstrip("/"))
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -134,10 +143,11 @@ MEDIA_ROOT = Path(env("STORAGE_DIR"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Shared cache for login throttling and other short-lived application state.
+REDIS_URL = env("REDIS_URL")
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": env("REDIS_URL"),
+        "LOCATION": REDIS_URL,
     }
 }
 
@@ -147,9 +157,9 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = env.bool("SESSION_EXPIRE_AT_BROWSER_CLOSE", de
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 
-# Celery Configuration
-CELERY_BROKER_URL = env("CELERY_BROKER_URL")
-CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND")
+# Celery Configuration (falls back to REDIS_URL when separate broker/backend vars are unset)
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="") or REDIS_URL
+CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="") or REDIS_URL
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
