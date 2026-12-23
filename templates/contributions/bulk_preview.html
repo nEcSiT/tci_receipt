@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 
 {% block title %}Review Contributions Batch — TCI Higher Life Center{% endblock %}
+{% block page_title %}Review Contribution Batch{% endblock %}
+
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'contributions:contribution_list' %}">Contributions</a> &rsaquo;
+<strong>Review Batch</strong>
+{% endblock %}
 
 {% block content %}
-<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;">
+<div class="page-header" style="align-items: flex-start;">
   <div>
-    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">
-      <a href="{% url 'core:dashboard' %}" style="color: var(--text-secondary); text-decoration: none;">Dashboard</a> &rsaquo;
-      <a href="{% url 'contributions:contribution_list' %}" style="color: var(--text-secondary); text-decoration: none;">Contributions</a> &rsaquo;
-      <span>Review Batch</span>
-    </div>
-    <h1 style="font-size: 24px; font-weight: 700; color: var(--navy-dark); margin: 0;">
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0;">
       Review Contribution Batch
     </h1>
     <div style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;">
@@ -38,27 +40,27 @@
 </div>
 
 <!-- Metrics Cards -->
-<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px;">
-  <div class="card" style="padding: 18px;">
-    <div style="font-size: 12px; color: var(--text-secondary); text-transform: uppercase; font-weight: 600;">Total Rows</div>
-    <div style="font-size: 26px; font-weight: 700; color: var(--navy-dark); margin-top: 4px;">{{ preview_data.total_rows }}</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
+  <div class="metric-card accent-blue">
+    <div class="metric-label">Total Rows</div>
+    <div class="metric-value">{{ preview_data.total_rows }}</div>
   </div>
-  <div class="card" style="padding: 18px; border-left: 4px solid #0b7a42;">
-    <div style="font-size: 12px; color: #0b7a42; text-transform: uppercase; font-weight: 600;">Valid & Ready</div>
-    <div style="font-size: 26px; font-weight: 700; color: #0b7a42; margin-top: 4px;">{{ preview_data.valid_count }}</div>
+  <div class="metric-card accent-green">
+    <div class="metric-label">Valid &amp; Ready</div>
+    <div class="metric-value">{{ preview_data.valid_count }}</div>
   </div>
-  <div class="card" style="padding: 18px; border-left: 4px solid {% if preview_data.error_count > 0 %}#c5221f{% else %}var(--border-color){% endif %};">
-    <div style="font-size: 12px; color: {% if preview_data.error_count > 0 %}#c5221f{% else %}var(--text-secondary){% endif %}; text-transform: uppercase; font-weight: 600;">Rows with Errors</div>
-    <div style="font-size: 26px; font-weight: 700; color: {% if preview_data.error_count > 0 %}#c5221f{% else %}var(--text-secondary){% endif %}; margin-top: 4px;">{{ preview_data.error_count }}</div>
+  <div class="metric-card accent-yellow">
+    <div class="metric-label">Rows with Errors</div>
+    <div class="metric-value" style="color: {% if preview_data.error_count > 0 %}var(--error){% else %}var(--text-primary){% endif %};">{{ preview_data.error_count }}</div>
   </div>
-  <div class="card" style="padding: 18px; border-left: 4px solid var(--color-orange);">
-    <div style="font-size: 12px; color: var(--color-orange); text-transform: uppercase; font-weight: 600;">Total Valid Amount</div>
-    <div style="font-size: 24px; font-weight: 700; color: var(--navy-dark); margin-top: 4px;">GHS {{ preview_data.total_amount|floatformat:2 }}</div>
+  <div class="metric-card accent-orange">
+    <div class="metric-label">Total Valid Amount</div>
+    <div class="metric-value">GHS {{ preview_data.total_amount|floatformat:2 }}</div>
   </div>
 </div>
 
 {% if preview_data.has_errors %}
-  <div style="background: #fdebee; border: 1px solid #f5c2c7; border-radius: 8px; padding: 16px 20px; margin-bottom: 24px; color: #842029;">
+  <div class="alert alert-danger" style="display: block; margin-bottom: 24px;">
     <div style="display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 4px;">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       {{ preview_data.error_count }} row(s) require attention
@@ -105,17 +107,13 @@
             <td style="font-weight: 600; color: var(--text-secondary);">{{ row.row_index }}</td>
             <td>
               {% if row.status == "READY" %}
-                <span class="badge" style="background: #e6f9f0; color: #0b7a42; border: 1px solid #b7ebd1; font-weight: 600; font-size: 11px;">
-                  Ready
-                </span>
+                <span class="badge badge-success">Ready</span>
               {% else %}
-                <span class="badge" style="background: #fdebee; color: #c5221f; border: 1px solid #f8c8cb; font-weight: 600; font-size: 11px;">
-                  Error
-                </span>
+                <span class="badge badge-error">Error</span>
               {% endif %}
             </td>
             <td>
-              <div style="font-weight: 600; color: var(--navy-dark);">
+              <div style="font-weight: 600; color: var(--brand-navy);">
                 {{ row.member_name|default:"—" }}
               </div>
               {% if row.member_number %}
@@ -123,11 +121,11 @@
               {% endif %}
             </td>
             <td>
-              <span class="badge badge-default" style="font-weight: 600;">
+              <span class="badge badge-neutral">
                 {{ row.category_name }}
               </span>
             </td>
-            <td style="font-weight: 700; color: var(--navy-dark);">
+            <td style="font-weight: 700; color: var(--brand-navy);">
               {{ row.currency }} {{ row.amount }}
             </td>
             <td style="font-size: 13px; color: var(--text-secondary);">
@@ -141,10 +139,10 @@
             </td>
             <td style="font-size: 13px;">
               {% if row.custom_type_description %}
-                <div style="color: var(--navy-dark);"><strong>Description:</strong> {{ row.custom_type_description }}</div>
+                <div style="color: var(--brand-navy);"><strong>Description:</strong> {{ row.custom_type_description }}</div>
               {% endif %}
               {% if row.coverage_year and row.coverage_months %}
-                <div style="color: var(--color-orange); font-size: 12px; font-weight: 600;">
+                <div style="color: var(--brand-orange); font-size: 12px; font-weight: 600;">
                   Welfare {{ row.coverage_year }}: Months {{ row.coverage_months|join:", " }}
                 </div>
               {% endif %}
@@ -154,13 +152,13 @@
             </td>
             <td>
               {% if row.errors %}
-                <ul style="margin: 0; padding-left: 16px; color: #c5221f; font-size: 12px;">
+                <ul style="margin: 0; padding-left: 16px; color: var(--error); font-size: 12px;">
                   {% for err in row.errors %}
                     <li>{{ err }}</li>
                   {% endfor %}
                 </ul>
               {% else %}
-                <span style="color: #0b7a42; font-size: 12px;">
+                <span style="color: var(--success); font-size: 12px; font-weight: 600;">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align: -2px;"><polyline points="20 6 9 17 4 12"/></svg>
                   Verified
                 </span>

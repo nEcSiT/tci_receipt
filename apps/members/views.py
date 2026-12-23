@@ -1,8 +1,11 @@
 import uuid
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Q, Count
+from decimal import Decimal
+from django.db.models import Q, Count, Sum
+from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 
@@ -34,6 +37,15 @@ class MemberListView(View):
     def get(self, request):
         if not request.user.is_authenticated:
             return redirect(f"/login/?next={request.path}")
+        if not (
+            request.user.is_system_administrator
+            or request.user.has_permission("member.view")
+            or request.user.has_permission("member.create")
+            or request.user.has_permission("member.edit")
+            or request.user.has_permission("member.merge.request")
+            or request.user.has_permission("member.merge.approve")
+        ):
+            raise PermissionDenied("You do not have permission to view members.")
 
         query = request.GET.get("q", "").strip()
         status_filter = request.GET.get("status", "all")
@@ -61,9 +73,13 @@ class MemberListView(View):
         page_number = request.GET.get("page", 1)
         page_obj = paginator.get_page(page_number)
 
-        # Quick stats for operational header
-        total_count = Member.objects.count()
-        active_count = Member.objects.filter(status=MemberStatus.ACTIVE).count()
+        # Quick stats for operational header (consolidated member aggregate)
+        member_stats = Member.objects.aggregate(
+            total_count=Count("id"),
+            active_count=Count("id", filter=Q(status=MemberStatus.ACTIVE)),
+        )
+        total_count = member_stats["total_count"] or 0
+        active_count = member_stats["active_count"] or 0
         unverified_tc_count = TemporaryContributor.objects.filter(
             status=TemporaryContributorStatus.UNVERIFIED
         ).count()
@@ -156,6 +172,15 @@ class MemberDetailView(View):
     def get(self, request, member_id):
         if not request.user.is_authenticated:
             return redirect(f"/login/?next={request.path}")
+        if not (
+            request.user.is_system_administrator
+            or request.user.has_permission("member.view")
+            or request.user.has_permission("member.create")
+            or request.user.has_permission("member.edit")
+            or request.user.has_permission("member.merge.request")
+            or request.user.has_permission("member.merge.approve")
+        ):
+            raise PermissionDenied("You do not have permission to view member profiles.")
 
         member = get_object_or_404(
             Member.objects.prefetch_related("phone_numbers", "merge_requests_as_source", "merge_requests_as_target"),
@@ -328,6 +353,13 @@ class TemporaryContributorListView(View):
     def get(self, request):
         if not request.user.is_authenticated:
             return redirect(f"/login/?next={request.path}")
+        if not (
+            request.user.is_system_administrator
+            or request.user.has_permission("member.view")
+            or request.user.has_permission("member.create")
+            or request.user.has_permission("member.edit")
+        ):
+            raise PermissionDenied("You do not have permission to view temporary contributors.")
 
         status_filter = request.GET.get("status", "UNVERIFIED")
         query = request.GET.get("q", "").strip()
@@ -351,7 +383,7 @@ class TemporaryContributorListView(View):
             "page_obj": page_obj,
             "status_filter": status_filter,
             "query": query,
-            "members": Member.objects.filter(status=MemberStatus.ACTIVE).order_by("first_name", "last_name"),
+            "members": Member.objects.filter(status=MemberStatus.ACTIVE).order_by("first_name", "last_name")[:100],
         })
 
 
@@ -373,6 +405,8 @@ class TemporaryContributorActionView(View):
                 messages.success(request, f"Contributor {tc.phone_number} marked as Under Review.")
 
             elif action == "link":
+                if not request.user.is_system_administrator:
+                    raise PermissionDenied("Direct linking requires System Administrator approval. Please submit a linking request.")
                 target_member_id = request.POST.get("target_member_id")
                 target_member = get_object_or_404(Member, id=target_member_id)
                 add_phone = request.POST.get("add_phone") == "on"
@@ -434,7 +468,9 @@ class TemporaryContributorReviewView(View):
             .select_related("contribution_type", "receipt")
             .order_by("-contribution_date", "-created_at")
         )
-        total_amount = sum((c.amount for c in contributions), 0)
+        contrib_stats = contributions.aggregate(count=Count("id"), total=Sum("amount"))
+        total_amount = contrib_stats["total"] or Decimal("0.00")
+        contributions_count = contrib_stats["count"] or 0
         linking_requests = (
             ContributorLinkingRequest.objects.filter(temporary_contributor=tc)
             .select_related("target_member", "requested_by", "reviewed_by")
@@ -448,7 +484,7 @@ class TemporaryContributorReviewView(View):
             {
                 "tc": tc,
                 "contributions": contributions,
-                "contributions_count": contributions.count(),
+                "contributions_count": contributions_count,
                 "total_amount": total_amount,
                 "linking_requests": linking_requests,
                 "pending_linking_request": pending_linking_request,
@@ -484,8 +520,12 @@ class TemporaryContributorRegisterView(View):
                 return redirect("members:member_detail", member_id=tc.converted_member.id)
             return redirect("members:temporary_review", tc_id=tc.id)
 
-        contributions = Contribution.objects.filter(temporary_contributor=tc)
-        total_amount = sum((c.amount for c in contributions), 0)
+        contrib_stats = Contribution.objects.filter(temporary_contributor=tc).aggregate(
+            count=Count("id"),
+            total=Sum("amount"),
+        )
+        contributions_count = contrib_stats["count"] or 0
+        total_amount = contrib_stats["total"] or Decimal("0.00")
 
         # Prefill names if staff had entered them; if only provider name exists, present it as hint
         prefill_first = tc.first_name or ""
@@ -496,7 +536,7 @@ class TemporaryContributorRegisterView(View):
             "members/temporary_register.html",
             {
                 "tc": tc,
-                "contributions_count": contributions.count(),
+                "contributions_count": contributions_count,
                 "total_amount": total_amount,
                 "prefill_first": prefill_first,
                 "prefill_last": prefill_last,
@@ -520,15 +560,17 @@ class TemporaryContributorRegisterView(View):
 
         if not first_name or not last_name:
             messages.error(request, "First name and last name are required.")
-            contributions = Contribution.objects.filter(temporary_contributor=tc)
-            total_amount = sum((c.amount for c in contributions), 0)
+            contrib_stats = Contribution.objects.filter(temporary_contributor=tc).aggregate(
+                count=Count("id"),
+                total=Sum("amount"),
+            )
             return render(
                 request,
                 "members/temporary_register.html",
                 {
                     "tc": tc,
-                    "contributions_count": contributions.count(),
-                    "total_amount": total_amount,
+                    "contributions_count": contrib_stats["count"] or 0,
+                    "total_amount": contrib_stats["total"] or Decimal("0.00"),
                     "form_data": request.POST,
                     "prefill_first": tc.first_name or "",
                     "prefill_last": tc.last_name or "",
@@ -553,15 +595,17 @@ class TemporaryContributorRegisterView(View):
         except ValidationError as e:
             error_msg = "; ".join(e.messages) if hasattr(e, "messages") else str(e)
             messages.error(request, error_msg)
-            contributions = Contribution.objects.filter(temporary_contributor=tc)
-            total_amount = sum((c.amount for c in contributions), 0)
+            contrib_stats = Contribution.objects.filter(temporary_contributor=tc).aggregate(
+                count=Count("id"),
+                total=Sum("amount"),
+            )
             return render(
                 request,
                 "members/temporary_register.html",
                 {
                     "tc": tc,
-                    "contributions_count": contributions.count(),
-                    "total_amount": total_amount,
+                    "contributions_count": contrib_stats["count"] or 0,
+                    "total_amount": contrib_stats["total"] or Decimal("0.00"),
                     "form_data": request.POST,
                     "prefill_first": tc.first_name or "",
                     "prefill_last": tc.last_name or "",
@@ -606,8 +650,12 @@ class TemporaryContributorLinkView(View):
             ).distinct()
 
         members = members_qs.order_by("first_name", "last_name")[:50]
-        contributions = Contribution.objects.filter(temporary_contributor=tc)
-        total_amount = sum((c.amount for c in contributions), 0)
+        contrib_stats = Contribution.objects.filter(temporary_contributor=tc).aggregate(
+            count=Count("id"),
+            total=Sum("amount"),
+        )
+        contributions_count = contrib_stats["count"] or 0
+        total_amount = contrib_stats["total"] or Decimal("0.00")
 
         # Pre-check if contributor phone conflicts with any active member
         from apps.core.utils.phone import get_phone_lookup_variants
@@ -625,7 +673,7 @@ class TemporaryContributorLinkView(View):
                 "tc": tc,
                 "members": members,
                 "query": query,
-                "contributions_count": contributions.count(),
+                "contributions_count": contributions_count,
                 "total_amount": total_amount,
                 "phone_conflict_member": phone_conflict_member.member if phone_conflict_member else None,
                 "is_system_administrator": request.user.is_system_administrator,
@@ -766,6 +814,13 @@ class MemberMergeListView(View):
     def get(self, request):
         if not request.user.is_authenticated:
             return redirect(f"/login/?next={request.path}")
+        if not (
+            request.user.is_system_administrator
+            or request.user.has_permission("member.merge.request")
+            or request.user.has_permission("member.merge.approve")
+            or request.user.has_permission("member.view")
+        ):
+            raise PermissionDenied("You do not have permission to view member merge requests.")
 
         status_filter = request.GET.get("status", "PENDING")
         requests_qs = MemberMergeRequest.objects.select_related(
@@ -775,10 +830,13 @@ class MemberMergeListView(View):
         if status_filter != "all":
             requests_qs = requests_qs.filter(status=status_filter)
 
-        active_members = Member.objects.filter(status=MemberStatus.ACTIVE).order_by("first_name", "last_name")
+        paginator = Paginator(requests_qs, 25)
+        page_obj = paginator.get_page(request.GET.get("page", 1))
+        active_members = Member.objects.filter(status=MemberStatus.ACTIVE).order_by("first_name", "last_name")[:100]
 
         return render(request, "members/merge_list.html", {
-            "merge_requests": requests_qs,
+            "merge_requests": page_obj,
+            "page_obj": page_obj,
             "status_filter": status_filter,
             "active_members": active_members,
         })
@@ -909,6 +967,11 @@ class MemberImportView(View):
 
         if not uploaded_file.name.endswith(".xlsx"):
             messages.error(request, "Please upload a valid Excel spreadsheet (.xlsx file).")
+            return render(request, "members/member_import.html", {"preview_mode": False}, status=400)
+
+        max_bytes = getattr(settings, "EXCEL_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+        if getattr(uploaded_file, "size", 0) > max_bytes:
+            messages.error(request, f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.")
             return render(request, "members/member_import.html", {"preview_mode": False}, status=400)
 
         from apps.members.services import MemberImportService

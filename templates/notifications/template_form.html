@@ -2,73 +2,180 @@
 
 {% block title %}{% if is_edit %}Edit {{ template.name }}{% else %}New SMS Template{% endif %} — TCI Higher Life Center{% endblock %}
 {% block page_title %}{% if is_edit %}Edit SMS Template{% else %}New SMS Template{% endif %}{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'notifications:template_list' %}">SMS Templates</a> &rsaquo;
+<strong>{% if is_edit %}Edit Template{% else %}New Template{% endif %}</strong>
+{% endblock %}
 
 {% block extra_head %}
 <style>
   .placeholder-pill {
-    display: inline-block;
-    background: #eef2ff;
-    color: var(--navy-dark, #010E36);
-    border: 1px solid #c7d2fe;
-    border-radius: 4px;
-    padding: 3px 8px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--info-soft);
+    color: var(--brand-navy);
+    border: 1px solid rgba(23, 105, 170, 0.25);
+    border-radius: var(--radius-sm);
+    padding: 4px 10px;
     font-size: 12px;
     font-family: monospace;
+    font-weight: 600;
     cursor: pointer;
-    margin: 3px;
-    transition: all 0.15s ease;
+    margin: 2px;
+    transition: var(--transition);
   }
   .placeholder-pill:hover {
-    background: #e0e7ff;
-    border-color: #a5b4fc;
+    background: rgba(81, 172, 253, 0.22);
+    border-color: var(--info);
     transform: translateY(-1px);
   }
-  .live-preview-box {
-    background: var(--bg-surface, #F8F9FA);
-    border: 1px solid var(--border-color, #D0D5DD);
-    border-left: 4px solid var(--navy-dark, #010E36);
-    border-radius: 8px;
+  .rich-editor-shell {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--white);
+    overflow: hidden;
+    transition: var(--transition);
+  }
+  .rich-editor-shell:focus-within {
+    border-color: var(--brand-navy);
+    box-shadow: 0 0 0 3px rgba(1, 19, 69, 0.1);
+  }
+  .rich-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+  }
+  .rich-toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-right: 8px;
+    margin-right: 4px;
+    border-right: 1px solid var(--border);
+  }
+  .rich-toolbar-group:last-child {
+    border-right: none;
+    padding-right: 0;
+    margin-right: 0;
+  }
+  .rich-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--brand-navy);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+  }
+  .rich-tool-btn:hover {
+    background: rgba(1, 19, 69, 0.06);
+    border-color: var(--border-strong);
+  }
+  .rich-editor-area {
+    min-height: 190px;
     padding: 16px;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--text-primary);
+    outline: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .rich-editor-area p {
+    margin: 0 0 12px 0;
+  }
+  .rich-editor-area p:last-child {
+    margin-bottom: 0;
+  }
+  .rich-editor-area ul {
+    margin: 0 0 12px 20px;
+    padding: 0;
+  }
+  .rich-editor-area li {
+    margin-bottom: 4px;
+  }
+  .rich-editor-area:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .live-preview-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--brand-navy);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
     font-size: 14px;
-    line-height: 1.6;
-    color: var(--navy-dark, #010E36);
-    min-height: 70px;
+    line-height: 1.65;
+    color: var(--text-primary);
+    min-height: 84px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .live-preview-box p {
+    margin: 0 0 10px 0;
+  }
+  .live-preview-box p:last-child {
+    margin-bottom: 0;
   }
   .char-counter {
     font-size: 12px;
-    color: var(--text-muted, #6B7280);
-    margin-top: 4px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    font-weight: 500;
+  }
+  .sr-hidden-textarea {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
   }
 </style>
 {% endblock %}
 
 {% block content %}
 <div style="margin-bottom: 20px;">
-  <a href="{% url 'notifications:template_list' %}" style="text-decoration: none; font-size: 13px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px;">
+  <a href="{% url 'notifications:template_list' %}" style="text-decoration: none; font-size: 13px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; font-weight: 600;">
     &larr; Back to SMS Templates
   </a>
 </div>
 
-<div class="card" style="padding: 24px; max-width: 820px; margin: 0 auto 32px auto;">
-  <div style="margin-bottom: 24px; border-bottom: 1px solid var(--border-color); padding-bottom: 16px;">
-    <h2 style="font-size: 20px; font-weight: 700; color: var(--navy-dark); margin: 0;">
+<div class="card" style="padding: 24px; max-width: 860px; margin: 0 auto 32px auto;">
+  <div style="margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px;">
+    <h2 style="font-size: 20px; font-weight: 700; color: var(--brand-navy); margin: 0;">
       {% if is_edit %}Edit SMS Template: {{ template.name }}{% else %}Create New SMS Template{% endif %}
     </h2>
     <p style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0 0;">
-      Define customizable message wording and approved placeholder variables.
+      Compose rich-text SMS messages organized in clean paragraphs with approved placeholder variables.
     </p>
   </div>
 
   {% if form.errors %}
-  <div class="alert alert-danger" style="margin-bottom: 20px; padding: 12px 16px; border-radius: 8px;">
-    <strong>Please correct the following errors:</strong>
-    <ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px;">
-      {% for field, errors in form.errors.items %}
-        {% for error in errors %}
-          <li>{{ field|title }}: {{ error }}</li>
+  <div class="alert alert-danger" style="margin-bottom: 20px; padding: 12px 16px; border-radius: 10px;">
+    <div>
+      <strong>Please correct the following errors:</strong>
+      <ul style="margin: 6px 0 0 0; padding-left: 20px; font-size: 13px;">
+        {% for field, errors in form.errors.items %}
+          {% for error in errors %}
+            <li>{{ field|title }}: {{ error }}</li>
+          {% endfor %}
         {% endfor %}
-      {% endfor %}
-    </ul>
+      </ul>
+    </div>
   </div>
   {% endif %}
 
@@ -77,84 +184,125 @@
 
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
       <div style="grid-column: span 2;">
-        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--navy-dark); margin-bottom: 6px;">
-          Template Name <span style="color: #dc3545;">*</span>
+        <label class="form-label" for="id_name">
+          Template Name <span style="color: var(--error);">*</span>
         </label>
         {{ form.name }}
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">A unique descriptive name for internal reference.</div>
+        <div class="form-helper">A unique descriptive name for internal reference.</div>
       </div>
 
       <div>
-        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--navy-dark); margin-bottom: 6px;">
-          Message Purpose <span style="color: #dc3545;">*</span>
+        <label class="form-label" for="id_notification_type">
+          Message Purpose <span style="color: var(--error);">*</span>
         </label>
         {{ form.notification_type }}
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">e.g., Thank You or Receipt Delivery.</div>
+        <div class="form-helper">e.g., Thank You or Receipt Delivery.</div>
       </div>
 
       <div>
-        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--navy-dark); margin-bottom: 6px;">
+        <label class="form-label" for="id_contribution_type">
           Contribution Category
         </label>
         {{ form.contribution_type }}
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Leave blank for a generic fallback template across all categories.</div>
+        <div class="form-helper">Leave blank for a generic fallback template across all categories.</div>
       </div>
     </div>
 
     <!-- Approved Placeholders Helper -->
-    <div style="background: rgba(1, 19, 69, 0.03); border: 1px dashed var(--border-color); border-radius: 8px; padding: 14px; margin-bottom: 16px;">
-      <div style="font-size: 12px; font-weight: 700; color: var(--navy-dark); text-transform: uppercase; margin-bottom: 6px;">
-        Approved Placeholders (Click to Insert):
+    <div style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+      <div style="font-size: 12px; font-weight: 700; color: var(--brand-navy); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;">
+        Approved Placeholders (Click to Insert at Cursor)
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 4px;">
         {% for p in allowed_placeholders %}
-          <span class="placeholder-pill" onclick="insertPlaceholder('{{ p }}')">&#123;&#123;&nbsp;{{ p }}&nbsp;&#125;&#125;</span>
+          <button type="button" class="placeholder-pill" onclick="insertPlaceholder('{{ p }}')">&#123;{{ p }}&#125;</button>
         {% endfor %}
       </div>
-      <div style="font-size: 11px; color: var(--text-muted); margin-top: 8px;">
-        Unsupported placeholders will be rejected during save. Never send an SMS with unapproved variables.
+      <div class="form-helper" style="margin-top: 8px;">
+        Unsupported placeholders are rejected on save. Formatting and paragraphs are automatically converted into clean multi-paragraph SMS text.
       </div>
     </div>
 
-    <div style="margin-bottom: 18px;">
-      <label style="display: block; font-size: 13px; font-weight: 600; color: var(--navy-dark); margin-bottom: 6px;">
-        Message Wording <span style="color: #dc3545;">*</span>
+    <div style="margin-bottom: 18px; position: relative;">
+      <label class="form-label" for="smsRichEditor">
+        Message Wording (Rich Text &amp; Paragraphs) <span style="color: var(--error);">*</span>
       </label>
-      {{ form.template_body }}
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-          Personalize using the placeholder variables above.
+
+      <!-- Hidden canonical textarea synced with Rich Editor -->
+      <div class="sr-hidden-textarea" aria-hidden="true">
+        {{ form.template_body }}
+      </div>
+
+      <div class="rich-editor-shell">
+        <div class="rich-toolbar" role="toolbar" aria-label="SMS Rich Text Formatting">
+          <div class="rich-toolbar-group">
+            <button type="button" class="rich-tool-btn" onclick="insertNewParagraph()" title="Insert new paragraph">
+              <span>&para;</span> New Paragraph
+            </button>
+            <button type="button" class="rich-tool-btn" onclick="insertSoftLineBreak()" title="Insert single line break">
+              <span>&crarr;</span> Line Break
+            </button>
+          </div>
+          <div class="rich-toolbar-group">
+            <button type="button" class="rich-tool-btn" onclick="formatRich('bold')" title="Bold emphasis">
+              <strong>B</strong>
+            </button>
+            <button type="button" class="rich-tool-btn" onclick="formatRich('italic')" title="Italic emphasis">
+              <em>I</em>
+            </button>
+            <button type="button" class="rich-tool-btn" onclick="formatRich('insertUnorderedList')" title="Bullet list">
+              &bull; List
+            </button>
+          </div>
+          <div class="rich-toolbar-group">
+            <button type="button" class="rich-tool-btn" onclick="formatRich('removeFormat')" title="Clear inline formatting">
+              Clear Format
+            </button>
+          </div>
         </div>
-        <div class="char-counter" id="charCounter">0 characters (~1 SMS segment)</div>
+
+        <div
+          id="smsRichEditor"
+          class="rich-editor-area"
+          contenteditable="true"
+          role="textbox"
+          aria-multiline="true"
+          data-placeholder="Write your SMS message in paragraphs. Press Enter to start a new paragraph..."
+        ></div>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div class="form-helper">
+          Press <strong>Enter</strong> or click <strong>New Paragraph</strong> to separate message sections clearly.
+        </div>
+        <div class="char-counter" id="charCounter">0 characters &bull; 0 paragraphs (~1 SMS segment)</div>
       </div>
     </div>
 
     <!-- Live Preview Box -->
     <div style="margin-bottom: 24px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-        <label style="font-size: 13px; font-weight: 600; color: var(--navy-dark); text-transform: uppercase; margin: 0;">
+        <label style="font-size: 13px; font-weight: 600; color: var(--brand-navy); text-transform: uppercase; letter-spacing: 0.04em; margin: 0;">
           Live Rendered Preview (Sample Data)
         </label>
-        <span id="previewStatus" class="badge badge-success" style="font-size: 10px;">Valid</span>
+        <span id="previewStatus" class="badge badge-success" style="font-size: 11px;">Valid</span>
       </div>
-      <div class="live-preview-box" id="previewBox">
-        {{ preview_text }}
-      </div>
+      <div class="live-preview-box" id="previewBox">{{ preview_text }}</div>
     </div>
 
-    <div style="margin-bottom: 24px; background: rgba(78, 203, 77, 0.08); padding: 12px 16px; border-radius: 8px; border: 1px solid rgba(78, 203, 77, 0.3);">
-      <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--navy-dark); margin: 0;">
+    <div style="margin-bottom: 24px; background: var(--success-soft); padding: 14px 16px; border-radius: var(--radius-md); border: 1px solid rgba(22, 128, 60, 0.25);">
+      <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--brand-navy); margin: 0;">
         {{ form.is_active }}
         <span>Activate this template now</span>
       </label>
       <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px; margin-left: 24px;">
-        Activating this template ensures it will be immediately selected for future contributions. Any competing active template for this same purpose & category will be automatically deactivated.
+        Activating this template ensures it will be immediately selected for future contributions. Any competing active template for this same purpose &amp; category will be automatically deactivated.
       </div>
     </div>
 
     <div style="display: flex; justify-content: space-between; align-items: center;">
       <a href="{% url 'notifications:template_list' %}" class="btn btn-outline">Cancel</a>
-      <button type="submit" class="btn btn-primary" style="font-weight: 600; padding: 8px 24px;">
+      <button type="submit" class="btn btn-primary">
         {% if is_edit %}Save Changes{% else %}Create Template{% endif %}
       </button>
     </div>
@@ -162,32 +310,204 @@
 </div>
 
 <script>
-  function insertPlaceholder(name) {
-    const textarea = document.getElementById("id_template_body");
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const text = textarea.value;
-    const insert = "{" + name + "}";
-    textarea.value = text.substring(0, start) + insert + text.substring(end);
-    textarea.selectionStart = textarea.selectionEnd = start + insert.length;
-    textarea.focus();
-    updatePreview();
-  }
-
   const sampleValues = {
     "first_name": "Kofi",
     "amount": "100.00",
     "currency": "GHS",
     "contribution_type": "Tithe",
+    "category": "Tithe",
     "receipt_number": "HLC-1234567",
     "date": "{% now 'd M Y' %}",
     "secure_link": "https://hlc.church/receipts/access/sample-token/"
   };
 
   const allowed = new Set([
-    "first_name", "amount", "currency", "contribution_type", "receipt_number", "date", "secure_link"
+    "first_name", "amount", "currency", "contribution_type", "category", "receipt_number", "date", "secure_link"
   ]);
+
+  let savedSelectionRange = null;
+
+  function saveEditorSelection() {
+    const editor = document.getElementById("smsRichEditor");
+    const sel = window.getSelection();
+    if (!editor || !sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (editor.contains(range.commonAncestorContainer)) {
+      savedSelectionRange = range.cloneRange();
+    }
+  }
+
+  function restoreEditorSelection() {
+    const editor = document.getElementById("smsRichEditor");
+    if (!editor) return;
+    editor.focus();
+    const sel = window.getSelection();
+    if (savedSelectionRange && editor.contains(savedSelectionRange.commonAncestorContainer)) {
+      sel.removeAllRanges();
+      sel.addRange(savedSelectionRange);
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadTextIntoRichEditor(rawText) {
+    const editor = document.getElementById("smsRichEditor");
+    if (!editor) return;
+    const text = (rawText || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+    if (!text) {
+      editor.innerHTML = "<p><br></p>";
+      return;
+    }
+
+    const paragraphs = text.split(/\n{2,}/);
+    const htmlBlocks = paragraphs.map((para) => {
+      const lines = para.split("\n");
+      const allBullets = lines.every((line) => /^\s*[•*-]\s+/.test(line));
+      if (allBullets && lines.length > 0) {
+        const items = lines.map((line) => {
+          const clean = line.replace(/^\s*[•*-]\s+/, "");
+          return "<li>" + inlineMarkersToHtml(clean) + "</li>";
+        }).join("");
+        return "<ul>" + items + "</ul>";
+      }
+      const renderedLines = lines.map((line) => inlineMarkersToHtml(line)).join("<br>");
+      return "<p>" + (renderedLines || "<br>") + "</p>";
+    });
+    editor.innerHTML = htmlBlocks.join("");
+  }
+
+  function inlineMarkersToHtml(text) {
+    let safe = escapeHtml(text);
+    safe = safe.replace(/\*([^*\n]+)\*/g, "<strong>$1</strong>");
+    safe = safe.replace(/(^|\s)_([^_\n]+)_(?=\s|[.,!?;:]|$)/g, "$1<em>$2</em>");
+    return safe;
+  }
+
+  function serializeInlineNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.nodeValue.replace(/\u00A0/g, " ");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return "";
+    }
+    const tag = node.tagName.toLowerCase();
+    if (tag === "br") {
+      return "\n";
+    }
+    const inner = Array.from(node.childNodes).map(serializeInlineNode).join("");
+    if (tag === "strong" || tag === "b") {
+      const trimmed = inner.trim();
+      return trimmed ? ("*" + trimmed + "*") : "";
+    }
+    if (tag === "em" || tag === "i") {
+      const trimmed = inner.trim();
+      return trimmed ? ("_" + trimmed + "_") : "";
+    }
+    return inner;
+  }
+
+  function serializeRichEditor() {
+    const editor = document.getElementById("smsRichEditor");
+    if (!editor) return "";
+
+    const blocks = [];
+    let currentInlineBuffer = "";
+
+    const flushInline = () => {
+      const clean = currentInlineBuffer.replace(/\n+$/g, "").trim();
+      if (clean) blocks.push(clean);
+      currentInlineBuffer = "";
+    };
+
+    Array.from(editor.childNodes).forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        currentInlineBuffer += node.nodeValue.replace(/\u00A0/g, " ");
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+      const tag = node.tagName.toLowerCase();
+      if (tag === "p" || tag === "div") {
+        flushInline();
+        const paraText = Array.from(node.childNodes)
+          .map(serializeInlineNode)
+          .join("")
+          .split("\n")
+          .map((line) => line.replace(/\s+$/g, ""))
+          .join("\n")
+          .trim();
+        if (paraText) blocks.push(paraText);
+      } else if (tag === "ul" || tag === "ol") {
+        flushInline();
+        const listLines = [];
+        node.querySelectorAll("li").forEach((li) => {
+          const itemText = Array.from(li.childNodes).map(serializeInlineNode).join("").trim();
+          if (itemText) listLines.push("• " + itemText);
+        });
+        if (listLines.length) blocks.push(listLines.join("\n"));
+      } else if (tag === "br") {
+        currentInlineBuffer += "\n";
+      } else {
+        currentInlineBuffer += serializeInlineNode(node);
+      }
+    });
+
+    flushInline();
+    return blocks.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function syncEditorToTextarea() {
+    const textarea = document.getElementById("id_template_body");
+    if (!textarea) return "";
+    const serialized = serializeRichEditor();
+    textarea.value = serialized;
+    return serialized;
+  }
+
+  function formatRich(command) {
+    restoreEditorSelection();
+    document.execCommand(command, false, null);
+    saveEditorSelection();
+    syncEditorToTextarea();
+    updatePreview();
+  }
+
+  function insertNewParagraph() {
+    restoreEditorSelection();
+    document.execCommand("insertParagraph", false, null);
+    saveEditorSelection();
+    syncEditorToTextarea();
+    updatePreview();
+  }
+
+  function insertSoftLineBreak() {
+    restoreEditorSelection();
+    document.execCommand("insertLineBreak", false, null);
+    saveEditorSelection();
+    syncEditorToTextarea();
+    updatePreview();
+  }
+
+  function insertPlaceholder(name) {
+    restoreEditorSelection();
+    const token = "{" + name + "}";
+    document.execCommand("insertText", false, token);
+    saveEditorSelection();
+    syncEditorToTextarea();
+    updatePreview();
+  }
 
   function updatePreview() {
     const textarea = document.getElementById("id_template_body");
@@ -196,10 +516,14 @@
     const status = document.getElementById("previewStatus");
     if (!textarea || !previewBox) return;
 
-    const raw = textarea.value;
+    const raw = textarea.value || "";
     const length = raw.length;
+    const paragraphs = raw.trim() ? raw.trim().split(/\n{2,}/).filter((p) => p.trim()).length : 0;
     const segments = Math.ceil(length / 160) || 1;
-    counter.textContent = length + " characters (~" + segments + " SMS segment" + (segments > 1 ? "s" : "") + ")";
+    counter.textContent =
+      length + " characters \u2022 " +
+      paragraphs + " paragraph" + (paragraphs === 1 ? "" : "s") +
+      " (~" + segments + " SMS segment" + (segments > 1 ? "s" : "") + ")";
 
     if (!raw.trim()) {
       previewBox.innerHTML = '<em style="color: var(--text-muted);">Enter wording above to see live preview...</em>';
@@ -208,7 +532,6 @@
       return;
     }
 
-    // Check placeholders in raw
     let rendered = raw;
     let hasError = false;
     let errorMsg = "";
@@ -230,19 +553,42 @@
     if (hasError) {
       status.className = "badge badge-danger";
       status.textContent = errorMsg;
-      previewBox.innerHTML = '<span style="color: #dc3545; font-weight: 600;">' + errorMsg + '</span>';
+      previewBox.innerHTML = '<span style="color: var(--error); font-weight: 600;">' + escapeHtml(errorMsg) + '</span>';
     } else {
       status.className = "badge badge-success";
       status.textContent = "Valid";
-      previewBox.textContent = rendered;
+      const renderedParagraphs = rendered.split(/\n{2,}/).map((para) => {
+        return "<p>" + escapeHtml(para).replace(/\n/g, "<br>") + "</p>";
+      });
+      previewBox.innerHTML = renderedParagraphs.join("");
     }
   }
 
   document.addEventListener("DOMContentLoaded", function() {
     const textarea = document.getElementById("id_template_body");
-    if (textarea) {
-      textarea.addEventListener("input", updatePreview);
+    const editor = document.getElementById("smsRichEditor");
+    const form = document.getElementById("templateForm");
+    if (!textarea || !editor) return;
+
+    try {
+      document.execCommand("defaultParagraphSeparator", false, "p");
+    } catch (e) {}
+
+    loadTextIntoRichEditor(textarea.value);
+    updatePreview();
+
+    editor.addEventListener("input", () => {
+      saveEditorSelection();
+      syncEditorToTextarea();
       updatePreview();
+    });
+    editor.addEventListener("keyup", saveEditorSelection);
+    editor.addEventListener("mouseup", saveEditorSelection);
+
+    if (form) {
+      form.addEventListener("submit", () => {
+        syncEditorToTextarea();
+      });
     }
   });
 </script>

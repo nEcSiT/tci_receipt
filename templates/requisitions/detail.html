@@ -1,29 +1,359 @@
 {% extends 'base.html' %}{% load account_tags %}
-{% block title %}{{ requisition.requisition_number }}{% endblock %}
-{% block page_title %}Requisition details{% endblock %}
-{% block extra_head %}<style>.requisition-detail{max-width:960px}.requisition-detail h2{margin-top:1.5rem}.requisition-detail p{margin:.6rem 0}.requisition-detail ul{padding-left:1.25rem}.requisition-detail label{display:block;margin:1rem 0}.requisition-detail input,.requisition-detail textarea{display:block;max-width:100%;width:100%}</style>{% endblock %}
+{% block title %}{{ requisition.requisition_number }} — TCI Higher Life Center{% endblock %}
+{% block page_title %}Requisition Details{% endblock %}
+
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'requisitions:queue' %}">Requisitions</a> &rsaquo;
+<strong>{{ requisition.requisition_number }}</strong>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .requisition-detail { max-width: 980px; }
+  .req-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--surface-subtle); }
+  .req-section h2 { font-size: 17px; font-weight: 700; color: var(--brand-navy); margin-bottom: 12px; }
+  .req-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-top: 10px;
+  }
+  .req-summary-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+  }
+  .req-summary-box .label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+  }
+  .req-summary-box .val {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--brand-navy);
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="card requisition-detail">
-<h1>{{ requisition.requisition_number }}</h1><p>{{ requisition.get_status_display }}</p>
-{% if pending and user|has_perm:'requisition.review' %}<form method="post">{% csrf_token %}<button class="btn btn-primary">Start Working</button></form>{% endif %}
-<h2>Requester</h2><p>{{ requisition.requester_name }} · {{ requisition.requester_phone }}</p>
-<p>{{ requisition.ministry|default:'' }} {{ requisition.team|default:'' }} {{ requisition.department|default:'' }} {{ requisition.group_name|default:'' }}</p>
-<h2>{{ requisition.purpose }}</h2><p>{{ requisition.description|linebreaksbr }}</p>
-<p>Needed: {{ requisition.date_funds_needed|default:'Not specified' }}</p>
-<h2>Financial summary</h2><p>Requested: GHS {{ requisition.amount_requested }}</p>
-<p>Approved: {% if requisition.approved_amount %}GHS {{ requisition.approved_amount }}{% else %}Not yet approved{% endif %}</p><p>Disbursed: GHS {{ requisition.disbursed_amount }}</p>
-<p>Preferred method: {{ requisition.get_preferred_disbursement_method_display|default:'Not specified' }}</p><p>{{ requisition.preferred_disbursement_details|default:'' }}</p>
-<p>{{ requisition.remarks|default:'' }}</p>
-<h2>Supporting documents</h2><ul>{% for file in requisition.attachments.all %}<li><a href="{% url 'requisitions:staff_attachment' requisition.id file.id %}">{{ file.file_name }}</a></li>{% empty %}<li>No supporting documents.</li>{% endfor %}</ul>
-<h2>Assignment history</h2><ul>{% for item in requisition.assignments.all %}<li>{{ item.assigned_to.full_name }} · {{ item.assigned_at }}{% if item.released_at %} · Released {{ item.released_at }}: {{ item.release_reason }}{% endif %}</li>{% empty %}<li>Unassigned</li>{% endfor %}</ul>
-{% if requisition.status == 'UNDER_REVIEW' and user|has_perm:'requisition.approve' %}
-<h2>Decision</h2>
-<form method="post">{% csrf_token %}<label>Approved amount (GHS)<input name="amount" type="number" step="0.01" min="0.01"></label>
-<label>Remarks<textarea name="remarks"></textarea></label>
-<label>Rejection reason<textarea name="reason"></textarea></label>
-<button class="btn btn-primary" name="action" value="APPROVED">Approve</button>
-<button class="btn btn-outline" name="action" value="REJECTED">Reject</button></form>
-{% endif %}
-<h2>Decision history</h2><ul>{% for item in requisition.approvals.all %}<li>{{ item.get_decision_display }} · {{ item.approver.full_name }} · {{ item.created_at }} · {{ item.approved_amount|default_if_none:'' }} {{ item.reason|default:'' }} {{ item.remarks|default:'' }}</li>{% empty %}<li>No decision recorded.</li>{% endfor %}</ul>
+<div style="margin-bottom: 16px;">
+  <a href="{% url 'requisitions:queue' %}" style="font-size: 13px; color: var(--text-secondary); font-weight: 600;">&larr; Back to Requisitions</a>
 </div>
+
+<div class="card requisition-detail">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+    <div>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0;">{{ requisition.requisition_number }}</h1>
+        {% if requisition.status == 'COMPLETED' or requisition.status == 'DISBURSED' or requisition.status == 'APPROVED' %}
+          <span class="badge badge-success">{{ requisition.get_status_display }}</span>
+        {% elif requisition.status == 'REJECTED' %}
+          <span class="badge badge-error">{{ requisition.get_status_display }}</span>
+        {% elif requisition.status == 'UNDER_REVIEW' or requisition.status == 'PENDING_DISBURSEMENT' or requisition.status == 'EVIDENCE_SUBMITTED' or requisition.status == 'UNDER_VERIFICATION' %}
+          <span class="badge badge-info">{{ requisition.get_status_display }}</span>
+        {% else %}
+          <span class="badge badge-warning">{{ requisition.get_status_display }}</span>
+        {% endif %}
+      </div>
+      <div style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;">
+        {{ requisition.purpose }}
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+      {% if share_url %}
+      <button type="button" class="btn btn-outline copy-share-link-btn" data-copy-url="{{ share_url }}" title="Copy short requestor link">
+        Copy Link
+      </button>
+      {% endif %}
+      {% if not is_locked_to_other %}
+        {% if pending and is_system_administrator or pending and user|has_perm:'requisition.review' %}
+        <form method="post">{% csrf_token %}<button class="btn btn-primary" type="submit">Start Working</button></form>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if is_locked_to_other %}
+  <div class="alert alert-warning" style="margin-top: 16px; margin-bottom: 0;">
+    <strong>Read-Only View:</strong> This requisition is currently locked to <strong>{{ requisition.current_assignment.assigned_to.full_name }}</strong>. You can view details and cast your approval vote, but cannot edit or reassign it.
+  </div>
+  {% endif %}
+
+  <div class="req-section">
+    <h2>Requester Information</h2>
+    <p style="margin-bottom: 4px;"><strong>{{ requisition.requester_name }}</strong> &middot; <code>{{ requisition.requester_phone }}</code></p>
+    <p style="color: var(--text-secondary); font-size: 14px;">{{ requisition.ministry|default:'' }} {{ requisition.team|default:'' }} {{ requisition.department|default:'' }} {{ requisition.group_name|default:'' }}</p>
+  </div>
+
+  <div class="req-section">
+    <h2>Request Details</h2>
+    <p style="line-height: 1.6;">{{ requisition.description|linebreaksbr }}</p>
+    <p style="font-size: 14px; color: var(--text-secondary); margin-top: 8px;">
+      <strong>Date funds needed:</strong> {{ requisition.date_funds_needed|date:"d M Y"|default:'Not specified' }}
+    </p>
+  </div>
+
+  <div class="req-section">
+    <h2>Financial Summary</h2>
+    <div class="req-summary-grid">
+      <div class="req-summary-box">
+        <div class="label">Requested</div>
+        <div class="val">GHS {{ requisition.amount_requested|floatformat:2 }}</div>
+      </div>
+      <div class="req-summary-box">
+        <div class="label">Approved</div>
+        <div class="val">{% if requisition.approved_amount %}GHS {{ requisition.approved_amount|floatformat:2 }}{% else %}Pending{% endif %}</div>
+      </div>
+      <div class="req-summary-box">
+        <div class="label">Disbursed</div>
+        <div class="val">GHS {{ requisition.disbursed_amount|floatformat:2 }}</div>
+      </div>
+    </div>
+    <p style="margin-top: 12px; font-size: 14px;">
+      <strong>Preferred method:</strong> {{ requisition.get_preferred_disbursement_method_display|default:'Not specified' }}
+    </p>
+    {% if requisition.preferred_disbursement_details %}<p style="font-size: 14px; color: var(--text-secondary);">{{ requisition.preferred_disbursement_details }}</p>{% endif %}
+    {% if requisition.remarks %}<p style="font-size: 14px; color: var(--text-secondary);">{{ requisition.remarks }}</p>{% endif %}
+  </div>
+
+  <div class="req-section">
+    <h2>Supporting Documents</h2>
+    <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px;">
+      {% for file in requisition.attachments.all %}
+      <li style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
+        <span style="font-weight: 600;">{{ file.file_name }}</span>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openDocViewer('{% url 'requisitions:staff_attachment' requisition.id file.id %}?inline=1', '{{ file.file_name|escapejs }}', '{{ file.file_type|escapejs }}')">View</button>
+          <a class="btn btn-outline btn-sm" href="{% url 'requisitions:staff_attachment' requisition.id file.id %}">Download</a>
+        </div>
+      </li>
+      {% empty %}
+      <li style="color: var(--text-muted);">No supporting documents.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="req-section">
+    <h2>Assignment History</h2>
+    <ul style="padding-left: 20px;">
+      {% for item in requisition.assignments.all %}
+      <li>{{ item.assigned_to.full_name }} &middot; {{ item.assigned_at|date:"d M Y, h:i A" }}{% if item.released_at %} &middot; Released {{ item.released_at|date:"d M Y, h:i A" }}: {{ item.release_reason }}{% endif %}</li>
+      {% empty %}
+      <li style="color: var(--text-muted);">Unassigned</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  {% if requisition.status == 'UNDER_REVIEW' %}
+  <div class="req-section">
+    <h2>Approval Progress</h2>
+    <p style="font-size: 14px; margin-bottom: 8px;">
+      {% if approval_progress.is_above_threshold %}
+        <strong>Above-threshold requisition</strong> (&gt; GHS {{ approval_progress.threshold|floatformat:2 }}): requires <strong>all admins</strong> to vote.
+      {% else %}
+        <strong>Ordinary requisition</strong> (&le; GHS {{ approval_progress.threshold|floatformat:2 }}): requires <strong>1 admin approval</strong>.
+      {% endif %}
+      &nbsp;&middot;&nbsp; <strong>{{ approval_progress.approved_count }} / {{ approval_progress.required_count }}</strong> approved.
+    </p>
+    {% if approval_progress.is_above_threshold and approval_progress.pending_admins %}
+    <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+      Pending votes from: {{ approval_progress.pending_admins|join:", " }}
+    </p>
+    {% endif %}
+
+    {% if can_vote %}
+    <h3 style="font-size: 15px; font-weight: 700; color: var(--brand-navy); margin: 14px 0 10px 0;">Cast Your Decision</h3>
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-group">
+        <label class="form-label" for="id_approved_amount">Approved amount (GHS)</label>
+        <input id="id_approved_amount" class="form-control" name="amount" type="number" step="0.01" min="0.01" value="{{ suggested_approved_amount|floatformat:2 }}" style="max-width: 260px;">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_decision_remarks">Remarks</label>
+        <textarea id="id_decision_remarks" class="form-control" name="remarks"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_rejection_reason">Rejection reason</label>
+        <textarea id="id_rejection_reason" class="form-control" name="reason"></textarea>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button class="btn btn-primary" name="action" value="APPROVED" type="submit">Approve</button>
+        <button class="btn btn-destructive" name="action" value="REJECTED" type="submit">Reject</button>
+      </div>
+    </form>
+    {% elif has_user_voted %}
+    <div class="alert alert-info" style="margin-top: 10px;">You have already recorded your approval vote on this requisition.</div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if can_disburse %}
+    {% if is_system_administrator or user|has_perm:'requisition.disburse' %}
+  <div class="req-section">
+    <h2>Disburse Funds</h2>
+    <p style="font-size: 14px; color: var(--text-secondary); margin-bottom: 16px;">
+      Record the actual payout details and change this requisition&rsquo;s status to <strong>Disbursed</strong>.
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px;">
+        <div class="form-group">
+          <label class="form-label" for="id_disburse_amount">Disbursed amount (GHS) *</label>
+          <input id="id_disburse_amount" class="form-control" name="amount" type="number" step="0.01" min="0.01" {% if remaining_amount %}max="{{ remaining_amount|floatformat:2 }}" value="{{ remaining_amount|floatformat:2 }}"{% endif %} required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_disburse_method">Disbursement method *</label>
+          <select id="id_disburse_method" class="form-control" name="method" required>
+            {% for value, label in disbursement_methods %}
+            <option value="{{ value }}" {% if requisition.preferred_disbursement_method == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_recipient_name">Recipient name *</label>
+          <input id="id_recipient_name" class="form-control" name="recipient_name" type="text" value="{{ requisition.requester_name }}" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_recipient_phone">Recipient phone</label>
+          <input id="id_recipient_phone" class="form-control" name="recipient_phone" type="text" value="{{ requisition.requester_phone }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="id_tx_reference">Transaction reference</label>
+          <input id="id_tx_reference" class="form-control" name="transaction_reference" type="text" placeholder="Optional MoMo / Bank reference">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="id_disburse_remarks">Remarks</label>
+        <textarea id="id_disburse_remarks" class="form-control" name="remarks" rows="2" placeholder="Optional payout notes"></textarea>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button class="btn btn-success" name="action" value="DISBURSED" type="submit">Mark as Disbursed</button>
+      </div>
+    </form>
+  </div>
+    {% endif %}
+  {% endif %}
+
+  <div class="req-section">
+    <h2>Decision History</h2>
+    <ul style="padding-left: 20px;">
+      {% for item in requisition.approvals.all %}
+      <li>{{ item.get_decision_display }} &middot; {{ item.approver.full_name }} &middot; {{ item.created_at|date:"d M Y, h:i A" }}{% if item.approved_amount is not None %} &middot; GHS {{ item.approved_amount|floatformat:2 }}{% endif %}{% if item.reason %} &middot; {{ item.reason }}{% endif %}{% if item.remarks %} &middot; {{ item.remarks }}{% endif %}</li>
+      {% empty %}
+      <li style="color: var(--text-muted);">No decision recorded.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="req-section">
+    <h2>Disbursement History</h2>
+    <ul style="padding-left: 20px;">
+      {% for item in requisition.disbursements.all %}
+      <li>
+        <strong>GHS {{ item.amount|floatformat:2 }}</strong> via {{ item.get_method_display }} to {{ item.recipient_name }}
+        &middot; Processed by {{ item.processed_by.full_name }}
+        &middot; {{ item.disbursed_at|date:"d M Y, h:i A" }}
+        {% if item.transaction_reference %}&middot; Ref: <code>{{ item.transaction_reference }}</code>{% endif %}
+        {% if item.remarks %}&middot; {{ item.remarks }}{% endif %}
+      </li>
+      {% empty %}
+      <li style="color: var(--text-muted);">No disbursement recorded yet.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="req-section">
+    <h2>Receipt / Proof of Payment</h2>
+    <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px;">
+      {% for ev in evidence_files %}
+      <li style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
+        <div>
+          <strong style="color: var(--brand-navy);">{{ ev.file_name }}</strong>
+          <span class="badge badge-info" style="margin-left: 6px;">{{ ev.get_status_display }}</span>
+          <span style="font-size: 12.5px; color: var(--text-secondary);"> &middot; {{ ev.uploader_name }} &middot; {{ ev.created_at|date:"d M Y, h:i A" }}</span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openDocViewer('{% url 'requisitions:staff_evidence' requisition.id ev.id %}?inline=1', '{{ ev.file_name|escapejs }}', '{{ ev.file_type|escapejs }}')">View</button>
+          <a class="btn btn-outline btn-sm" href="{% url 'requisitions:staff_evidence' requisition.id ev.id %}">Download</a>
+        </div>
+      </li>
+      {% empty %}
+      <li style="color: var(--text-muted);">No receipt or proof of payment submitted yet.</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+<!-- Internal Document Viewer Modal -->
+<div id="docViewerModal" style="display: none; position: fixed; inset: 0; background: rgba(1, 14, 54, 0.72); z-index: 1200; align-items: center; justify-content: center; padding: 20px;">
+  <div style="background: var(--white); border-radius: var(--radius-lg); width: 100%; max-width: 920px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.3);">
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface);">
+      <strong id="docViewerTitle" style="color: var(--brand-navy); font-size: 15px;">Document Preview</strong>
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <a id="docViewerDownload" href="#" class="btn btn-outline btn-sm">Download</a>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeDocViewer()">Close</button>
+      </div>
+    </div>
+    <div id="docViewerBody" style="flex: 1; overflow: auto; padding: 16px; background: #f4f6f9; display: flex; align-items: center; justify-content: center; min-height: 420px;">
+    </div>
+  </div>
+</div>
+
+<script>
+  function openDocViewer(inlineUrl, fileName, fileType) {
+    const modal = document.getElementById('docViewerModal');
+    const title = document.getElementById('docViewerTitle');
+    const body = document.getElementById('docViewerBody');
+    const dl = document.getElementById('docViewerDownload');
+    if (!modal || !body) return;
+
+    title.textContent = fileName || 'Document Preview';
+    dl.href = inlineUrl.replace('?inline=1', '');
+    body.innerHTML = '';
+
+    const mime = (fileType || '').toLowerCase();
+    const ext = (fileName || '').split('.').pop().toLowerCase();
+
+    if (mime.startsWith('image/') || ['jpg', 'jpeg', 'png'].includes(ext)) {
+      const img = document.createElement('img');
+      img.src = inlineUrl;
+      img.alt = fileName || 'Document';
+      img.style.maxWidth = '100%';
+      img.style.maxHeight = '72vh';
+      img.style.borderRadius = '6px';
+      img.style.boxShadow = '0 2px 10px rgba(0,0,0,0.12)';
+      body.appendChild(img);
+    } else {
+      const frame = document.createElement('iframe');
+      frame.src = inlineUrl;
+      frame.title = fileName || 'Document';
+      frame.style.width = '100%';
+      frame.style.height = '72vh';
+      frame.style.border = '1px solid var(--border)';
+      frame.style.borderRadius = '6px';
+      frame.style.background = '#ffffff';
+      body.appendChild(frame);
+    }
+    modal.style.display = 'flex';
+  }
+
+  function closeDocViewer() {
+    const modal = document.getElementById('docViewerModal');
+    const body = document.getElementById('docViewerBody');
+    if (modal) modal.style.display = 'none';
+    if (body) body.innerHTML = '';
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeDocViewer();
+  });
+</script>
 {% endblock %}

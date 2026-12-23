@@ -1,49 +1,293 @@
 {% extends "base.html" %}
-{% block title %}Contributions by Payment Method{% endblock %}
-{% block page_title %}Contributions by Payment Method{% endblock %}
+{% load account_tags %}
+
+{% block title %}Contributions by Payment Method — TCI Higher Life Center{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo; <strong>Contribution Reports</strong>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+  .report-filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
+  .report-filter-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--surface-subtle);
+  }
+  .report-filter-buttons {
+    display: flex;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .report-error-list {
+    list-style: none;
+    margin: 4px 0 0 0;
+    padding: 0;
+    font-size: 13px;
+    color: var(--error);
+  }
+  .report-totals-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-4);
+    margin-bottom: var(--space-6);
+  }
+  .report-table tfoot th {
+    background-color: var(--surface-subtle);
+    color: var(--brand-navy);
+    font-weight: 700;
+    border-top: 2px solid var(--border);
+    border-bottom: none;
+  }
+  .report-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+  .report-pagination-links {
+    display: flex;
+    gap: var(--space-2);
+  }
+  @media (max-width: 640px) {
+    .report-filter-actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .report-filter-buttons {
+      width: 100%;
+    }
+    .report-filter-buttons .btn {
+      flex: 1;
+    }
+  }
+</style>
+{% endblock %}
+
 {% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">
+      Contributions by Payment Method
+    </h1>
+    <p style="font-size: 14px; color: var(--text-secondary);">
+      Confirmed contributions grouped by payment method using the contribution date. Amounts are kept separate per currency.
+    </p>
+  </div>
+</div>
+
+<!-- Filter Card -->
 <div class="card">
-  <h1 class="card-title">Contributions by Payment Method</h1>
-  <p>Confirmed contributions, using the contribution date. Amounts are shown separately for each currency. Leave dates blank for all time.</p>
-  <form method="get">
-    {{ filter_form.non_field_errors }}
-    <div style="display:flex; flex-wrap:wrap; gap:16px; margin:20px 0;">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title" style="margin: 0;">Filter Report</h2>
+      <p style="font-size: 13px; color: var(--text-muted); margin: 2px 0 0 0;">
+        Narrow results by date range, contribution type, entry method, payment method, or currency.
+      </p>
+    </div>
+    {% if filter_query %}
+    <span class="badge badge-info">Filters Active</span>
+    {% endif %}
+  </div>
+
+  <form method="get" novalidate>
+    {% if filter_form.non_field_errors %}
+    <div class="alert alert-danger" role="alert">
+      <span>{% for err in filter_form.non_field_errors %}{{ err }}{% if not forloop.last %} {% endif %}{% endfor %}</span>
+    </div>
+    {% endif %}
+
+    <div class="report-filter-grid">
       {% for field in filter_form %}
-      <div><label for="{{ field.id_for_label }}">{{ field.label }}</label><br>{{ field }}{{ field.errors }}</div>
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.errors %}
+        <ul class="report-error-list" role="alert">
+          {% for err in field.errors %}<li>{{ err }}</li>{% endfor %}
+        </ul>
+        {% elif field.help_text %}
+        <div class="form-helper">{{ field.help_text }}</div>
+        {% endif %}
+      </div>
       {% endfor %}
     </div>
-    <button class="btn btn-primary" type="submit">Apply filters</button>
-    <a class="btn btn-outline" href="{% url 'core:payment_summary' %}">Reset</a>
+
+    <div class="report-filter-actions">
+      <div style="font-size: 13px; color: var(--text-muted);">
+        Leave dates blank to include all time.
+      </div>
+      <div class="report-filter-buttons">
+        <a class="btn btn-outline" href="{% url 'core:payment_summary' %}">Reset</a>
+        <button class="btn btn-primary" type="submit">Apply filters</button>
+      </div>
+    </div>
   </form>
 </div>
+
 {% if not filter_form.errors %}
-<div class="card">
-  <div class="card-header"><h2 class="card-title">Payment breakdown</h2>
-    {% if can_export %}<a class="btn btn-outline" href="?{{ export_query }}">Export CSV</a>{% endif %}
+  {% if currency_totals %}
+  <div class="report-totals-grid">
+    {% for row in currency_totals %}
+    <div class="metric-card accent-green">
+      <div class="metric-label">Total Confirmed ({{ row.currency }})</div>
+      <div class="metric-value" style="font-variant-numeric: tabular-nums;">{{ row.currency }} {{ row.amount|floatformat:2 }}</div>
+      <div class="metric-subtext">{{ row.count }} contribution{{ row.count|pluralize }}</div>
+    </div>
+    {% endfor %}
   </div>
-  <div class="table-responsive"><table class="table">
-    <thead><tr><th>Payment method</th><th>Currency</th><th>Contributions</th><th>Amount</th></tr></thead>
-    <tbody>{% for row in summary_rows %}
-      <tr><td><a href="{{ row.url }}">{{ row.label }}</a></td><td>{{ row.currency }}</td><td>{{ row.count }}</td><td>{{ row.amount|floatformat:2 }}</td></tr>
-    {% empty %}<tr><td colspan="4">No confirmed contributions match these filters.</td></tr>{% endfor %}</tbody>
-    <tfoot>{% for row in currency_totals %}<tr><th>Total</th><th>{{ row.currency }}</th><th>{{ row.count }}</th><th>{{ row.amount|floatformat:2 }}</th></tr>{% endfor %}</tfoot>
-  </table></div>
-</div>
-<div class="card">
-  <h2 class="card-title">Matching contributions</h2>
-  <div class="table-responsive"><table class="table">
-    <thead><tr><th>Contribution ID</th><th>Date</th><th>Type</th><th>Payment method</th><th>Entry method</th><th>Currency</th><th>Amount</th></tr></thead>
-    <tbody>{% for contribution in page_obj %}<tr>
-      <td>{{ contribution.contribution_number }}</td><td>{{ contribution.contribution_date|date:"Y-m-d" }}</td>
-      <td>{{ contribution.contribution_type.name }}</td><td>{{ contribution.get_payment_mode_display }}</td>
-      <td>{{ contribution.get_entry_method_display }}</td><td>{{ contribution.currency }}</td><td>{{ contribution.amount|floatformat:2 }}</td>
-    </tr>{% empty %}<tr><td colspan="7">No matching contributions.</td></tr>{% endfor %}</tbody>
-  </table></div>
-  <nav aria-label="Contribution pages">
-    {% if page_obj.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
-    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
-    {% if page_obj.has_next %}<a href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
-  </nav>
-</div>
+  {% endif %}
+
+  <!-- Payment Breakdown Table -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title" style="margin: 0;">Payment breakdown</h2>
+        <p style="font-size: 13px; color: var(--text-muted); margin: 2px 0 0 0;">
+          Select a payment method row to filter matching contributions below.
+        </p>
+      </div>
+      {% if can_export %}
+      <a class="btn btn-outline btn-sm" href="?{{ export_query }}">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Export CSV
+      </a>
+      {% endif %}
+    </div>
+
+    <div class="table-responsive">
+      <table class="table report-table">
+        <thead>
+          <tr>
+            <th>Payment method</th>
+            <th>Currency</th>
+            <th class="num-col">Contributions</th>
+            <th class="num-col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in summary_rows %}
+          <tr>
+            <td>
+              <a href="{{ row.url }}" style="font-weight: 600; color: var(--brand-navy);">{{ row.label }}</a>
+            </td>
+            <td><span class="badge badge-neutral">{{ row.currency }}</span></td>
+            <td class="num-col">{{ row.count }}</td>
+            <td class="num-col" style="font-weight: 600; color: var(--brand-navy);">{{ row.amount|floatformat:2 }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="4" style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
+              No confirmed contributions match these filters.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% if currency_totals %}
+        <tfoot>
+          {% for row in currency_totals %}
+          <tr>
+            <th>Total</th>
+            <th>{{ row.currency }}</th>
+            <th class="num-col">{{ row.count }}</th>
+            <th class="num-col">{{ row.amount|floatformat:2 }}</th>
+          </tr>
+          {% endfor %}
+        </tfoot>
+        {% endif %}
+      </table>
+    </div>
+  </div>
+
+  <!-- Matching Contributions Table -->
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title" style="margin: 0;">Matching contributions</h2>
+        <p style="font-size: 13px; color: var(--text-muted); margin: 2px 0 0 0;">
+          {{ page_obj.paginator.count }} confirmed record{{ page_obj.paginator.count|pluralize }} matching current filters.
+        </p>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Contribution ID</th>
+            <th>Date</th>
+            <th>Type</th>
+            <th>Payment method</th>
+            <th>Entry method</th>
+            <th>Currency</th>
+            <th class="num-col">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for contribution in page_obj %}
+          <tr>
+            <td>
+              {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
+              <a href="{% url 'contributions:contribution_detail' contribution.id %}" style="font-weight: 700; color: var(--brand-navy); text-decoration: none;">
+                <code>{{ contribution.contribution_number }}</code>
+              </a>
+              {% else %}
+              <code><strong>{{ contribution.contribution_number }}</strong></code>
+              {% endif %}
+            </td>
+            <td style="white-space: nowrap; font-size: 13px; color: var(--text-secondary);">
+              {{ contribution.contribution_date|date:"Y-m-d" }}
+            </td>
+            <td>{{ contribution.contribution_type.name }}</td>
+            <td>{{ contribution.get_payment_mode_display }}</td>
+            <td>
+              {% if contribution.entry_method == 'AUTOMATIC' %}
+              <span class="badge badge-info">{{ contribution.get_entry_method_display }}</span>
+              {% else %}
+              <span class="badge badge-neutral">{{ contribution.get_entry_method_display }}</span>
+              {% endif %}
+            </td>
+            <td><span class="badge badge-neutral">{{ contribution.currency }}</span></td>
+            <td class="num-col" style="font-weight: 600; color: var(--brand-navy);">{{ contribution.amount|floatformat:2 }}</td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="7" style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
+              No matching contributions.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <nav class="report-pagination" aria-label="Contribution pages">
+      <div>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</div>
+      <div class="report-pagination-links">
+        {% if page_obj.has_previous %}
+        <a class="btn btn-outline btn-sm" href="?{{ filter_query }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+        <a class="btn btn-outline btn-sm" href="?{{ filter_query }}&amp;page={{ page_obj.next_page_number }}">Next</a>
+        {% endif %}
+      </div>
+    </nav>
+  </div>
 {% endif %}
 {% endblock %}

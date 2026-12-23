@@ -1,69 +1,74 @@
 {% extends "base.html" %}
-{% block title %}Roles & Permissions{% endblock %}
-{% block page_title %}Roles & Permissions{% endblock %}
+{% block title %}Roles &amp; Permissions — TCI Higher Life Center{% endblock %}
+{% block page_title %}Roles &amp; Permissions{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo; <strong>Roles &amp; Permissions</strong>
+{% endblock %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Roles & Permissions</h1>
-    <p class="text-muted">Create roles and define the permissions that each role gives to System Users.</p>
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">Roles &amp; Permissions</h1>
+    <p class="text-secondary" style="font-size: 14px;">Create roles and define the permissions that each role gives to System Users.</p>
   </div>
 </div>
 
-<div class="card" style="margin-bottom: 24px;">
+<div class="card">
   <div class="card-header">
-    <h2 style="margin:0;">Create Role</h2>
-    <p class="text-muted" style="margin:4px 0 0;">Create a role first, then select the permissions that belong to it.</p>
+    <div>
+      <h2 class="card-title" style="margin: 0;">Create Role</h2>
+      <p class="text-muted" style="font-size: 13px; margin: 4px 0 0;">Create a role first, then select the permissions that belong to it.</p>
+    </div>
   </div>
-  <form method="post" action="{% url 'accounts:role_list' %}" style="padding:20px;">
+  <form method="post" action="{% url 'accounts:role_list' %}">
     {% csrf_token %}
-    <div style="display:grid;grid-template-columns:1fr 2fr;gap:16px;">
-      <div class="form-group">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px;">
+      <div class="form-group" style="margin-bottom: 0;">
         <label class="form-label" for="id_role_name">Role Name *</label>
         <input type="text" id="id_role_name" name="name" class="form-control" placeholder="e.g. Finance Officer" required>
       </div>
-      <div class="form-group">
+      <div class="form-group" style="margin-bottom: 0;">
         <label class="form-label" for="id_role_description">Description</label>
         <input type="text" id="id_role_description" name="description" class="form-control" placeholder="Describe the purpose of this role">
       </div>
     </div>
-    <div style="margin-top:16px;">
+    <div style="margin-top: 16px;">
       <button class="btn btn-primary" type="submit">Create Role</button>
     </div>
   </form>
 </div>
 
 {% for role in roles %}
-<div class="card" style="margin-bottom: 20px;">
-  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;">
+<div class="card">
+  <div class="card-header">
     <div>
-      <h2 style="margin:0;">{{ role.name }}</h2>
-      <p class="text-muted" style="margin:4px 0 0;">{{ role.description|default:"No description provided." }}</p>
+      <h2 class="card-title" style="margin: 0;">{{ role.name }}</h2>
+      <p class="text-muted" style="font-size: 13px; margin: 4px 0 0;">{{ role.description|default:"No description provided." }}</p>
     </div>
     <span class="badge badge-neutral">Custom Role</span>
   </div>
 
-  <div style="padding:20px;">
-    <p style="margin-top:0;"><strong>Permissions for this role</strong></p>
+  <div>
+    <p style="font-size: 13px; font-weight: 600; color: var(--text-secondary); margin: 0 0 12px;">Permissions for this role</p>
     <form method="post" action="{% url 'accounts:role_permission_update' role_id=role.id %}">
       {% csrf_token %}
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;">
         {% for permission in permissions %}
-        <label class="form-check" style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--border-color);border-radius:8px;">
-          <input type="checkbox" name="permissions" value="{{ permission.code }}"
+        <label class="form-check" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface);">
+          <input type="checkbox" name="permissions" value="{{ permission.code }}" style="margin-top: 3px; accent-color: var(--brand-navy);"
             {% if permission.code in role.assigned_permission_codes %}checked{% endif %}>
-          <span><strong>{{ permission.name }}</strong><br><small>{{ permission.description|default:permission.code }}</small></span>
+          <span><strong>{{ permission.name }}</strong><br><small class="text-muted">{{ permission.description|default:permission.code }}</small></span>
         </label>
         {% endfor %}
       </div>
-      <div style="margin-top:16px;">
+      <div style="margin-top: 16px;">
         <button class="btn btn-primary" type="submit">Save Permissions</button>
       </div>
     </form>
   </div>
 </div>
 {% empty %}
-<div class="card" style="padding:32px;">
-  <p style="margin:0;">No custom roles have been created yet.</p>
+<div class="card" style="text-align: center; padding: 36px; color: var(--text-muted);">
+  <p style="margin: 0;">No custom roles have been created yet.</p>
 </div>
 {% endfor %}
 {% endblock %}

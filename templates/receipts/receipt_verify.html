@@ -16,21 +16,21 @@
 
   <style>
     body {
-      background: #F8F9FA;
+      background: var(--surface);
       min-height: 100vh;
       display: flex;
       flex-direction: column;
     }
     .verify-header {
-      background: linear-gradient(180deg, #010E36 0%, #011345 100%);
-      color: #ffffff;
+      background: linear-gradient(180deg, #010E36 0%, var(--brand-navy) 100%);
+      color: var(--white);
       padding: 32px 20px 24px;
       text-align: center;
       position: relative;
     }
     .brand-stripe {
       height: 4px;
-      background: linear-gradient(to right, #F16822 0%, #FEC313 50%, #4ECB4D 100%);
+      background: linear-gradient(to right, var(--brand-orange) 0%, var(--brand-yellow) 50%, var(--brand-green) 100%);
       width: 100%;
     }
     .verify-logo {
@@ -48,8 +48,8 @@
       flex: 1;
     }
     .verify-box {
-      background: #ffffff;
-      border: 1px solid #E4E7EC;
+      background: var(--white);
+      border: 1px solid var(--border);
       border-radius: 10px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.05);
       padding: 28px;
@@ -63,19 +63,19 @@
       gap: 12px;
     }
     .status-valid {
-      background: rgba(78, 203, 77, 0.12);
-      border: 1px solid rgba(78, 203, 77, 0.4);
-      color: #0d5e17;
+      background: var(--success-soft);
+      border: 1px solid rgba(22, 128, 60, 0.35);
+      color: var(--success);
     }
     .status-deleted {
-      background: rgba(220, 53, 69, 0.1);
-      border: 1px solid rgba(220, 53, 69, 0.3);
-      color: #721c24;
+      background: var(--error-soft);
+      border: 1px solid rgba(180, 35, 24, 0.35);
+      color: var(--error);
     }
     .status-notfound {
-      background: rgba(254, 195, 19, 0.15);
-      border: 1px solid rgba(254, 195, 19, 0.5);
-      color: #856404;
+      background: var(--warning-soft);
+      border: 1px solid rgba(161, 92, 0, 0.35);
+      color: var(--warning);
     }
     .receipt-detail-grid {
       display: grid;
@@ -83,25 +83,25 @@
       gap: 16px;
       margin-top: 20px;
       padding-top: 16px;
-      border-top: 1px solid #E4E7EC;
+      border-top: 1px solid var(--border);
       font-size: 14px;
     }
     .receipt-detail-item .label {
       font-size: 12px;
       text-transform: uppercase;
-      color: #667085;
+      color: var(--text-muted);
       font-weight: 600;
     }
     .receipt-detail-item .value {
       font-weight: 700;
-      color: #011345;
+      color: var(--brand-navy);
       margin-top: 3px;
     }
     .verify-footer {
       text-align: center;
       padding: 24px 16px;
       font-size: 13px;
-      color: #667085;
+      color: var(--text-muted);
     }
   </style>
 </head>
@@ -109,13 +109,13 @@
   <!-- Header -->
   <header class="verify-header">
     <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center Logo" class="verify-logo">
-    <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: #ffffff; letter-spacing: 0.5px;">
+    <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: var(--white); letter-spacing: 0.5px;">
       TCI Higher Life Center
     </h1>
-    <div style="font-size: 13px; font-style: italic; color: #FEC313; margin-top: 5px; font-family: 'Libre Baskerville', serif;">
+    <div style="font-size: 13px; font-style: italic; color: var(--brand-yellow); margin-top: 5px; font-family: 'Libre Baskerville', serif;">
       "Jesus Saves, Heals & Satisfies"
     </div>
-    <div style="display: inline-block; background: rgba(81, 172, 253, 0.15); border: 1px solid rgba(81, 172, 253, 0.35); color: #51ACFD; font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; padding: 4px 14px; border-radius: 20px; margin-top: 12px; font-weight: 600;">
+    <div style="display: inline-block; background: rgba(81, 172, 253, 0.15); border: 1px solid rgba(81, 172, 253, 0.35); color: var(--brand-blue); font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; padding: 4px 14px; border-radius: 20px; margin-top: 12px; font-weight: 600;">
       Official Receipt Verification Registry
     </div>
   </header>
@@ -124,10 +124,10 @@
   <!-- Container -->
   <main class="verify-container">
     <div class="verify-box">
-      <h2 style="font-size: 20px; font-weight: 700; color: #011345; margin-bottom: 8px;">
+      <h2 style="font-size: 20px; font-weight: 700; color: var(--brand-navy); margin-bottom: 8px;">
         Verify Official Church Receipt
       </h2>
-      <p style="font-size: 14px; color: #475467; margin-bottom: 20px;">
+      <p style="font-size: 14px; color: var(--text-secondary); margin-bottom: 20px;">
         Enter the unique 7-digit receipt number printed on your receipt (format: <code>HLC-XXXXXXX</code>) to confirm its authenticity.
       </p>
 
@@ -160,7 +160,7 @@
             </div>
             <div class="receipt-detail-item">
               <div class="label">Verified Amount</div>
-              <div class="value" style="font-size: 18px; color: #011345;">
+              <div class="value" style="font-size: 18px; color: var(--brand-navy);">
                 {{ result.currency }} {{ result.amount|floatformat:2 }}
               </div>
             </div>
@@ -186,7 +186,7 @@
             </div>
           </div>
 
-          <div style="margin-top: 20px; padding: 12px 14px; background: #F8F9FA; border-radius: 6px; font-size: 12px; color: #475467; text-align: center;">
+          <div style="margin-top: 20px; padding: 12px 14px; background: var(--surface); border-radius: 6px; font-size: 12px; color: var(--text-secondary); text-align: center;">
             Contributor contact details are kept strictly confidential and never displayed on public verification records.
           </div>
 
@@ -231,13 +231,13 @@
         {% endif %}
       {% endif %}
 
-      <div style="margin-top: 24px; text-align: center; border-top: 1px solid #E4E7EC; padding-top: 16px;">
+      <div style="margin-top: 24px; text-align: center; border-top: 1px solid var(--border); padding-top: 16px;">
         {% if user.is_authenticated %}
-        <a href="{% url 'receipts:receipt_list' %}" style="font-size: 13px; color: #011345; font-weight: 600; text-decoration: none;">
+        <a href="{% url 'receipts:receipt_list' %}" style="font-size: 13px; color: var(--brand-navy); font-weight: 600; text-decoration: none;">
           &larr; Back to Internal Receipts Registry
         </a>
         {% else %}
-        <a href="{% url 'login' %}" style="font-size: 13px; color: #011345; font-weight: 600; text-decoration: none;">
+        <a href="{% url 'login' %}" style="font-size: 13px; color: var(--brand-navy); font-weight: 600; text-decoration: none;">
           Staff / Administrative Sign In &rarr;
         </a>
         {% endif %}
@@ -248,7 +248,7 @@
   <!-- Footer -->
   <footer class="verify-footer">
     <div>&copy; 2026 TCI Higher Life Center. Official Financial Registry.</div>
-    <div style="font-size: 11px; margin-top: 4px; color: #98A2B3;">All rights reserved &bull; Financial integrity and stewardship</div>
+    <div style="font-size: 11px; margin-top: 4px; color: var(--border-strong);">All rights reserved &bull; Financial integrity and stewardship</div>
   </footer>
 </body>
 </html>

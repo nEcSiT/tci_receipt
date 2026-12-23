@@ -7,6 +7,7 @@ from django.utils import timezone
 from apps.core.models import UUIDBaseModel, TimeStampedModel
 from apps.contributions.models import Contribution
 from apps.core.services.id_generator import IdGenerator
+from apps.requisitions.models import generate_short_code
 
 
 class ReceiptStatus(models.TextChoices):
@@ -78,6 +79,14 @@ class Receipt(UUIDBaseModel):
         blank=True,
         related_name="receipts_deleted"
     )
+    short_code = models.CharField(
+        max_length=16,
+        unique=True,
+        db_index=True,
+        editable=False,
+        null=True,
+        blank=True,
+    )
 
     # Standard manager returns active receipts; all_objects includes soft-deleted
     objects = ActiveReceiptManager()
@@ -120,9 +129,19 @@ class Receipt(UUIDBaseModel):
     def delete(self, *args, **kwargs):
         raise ValidationError("Receipt records cannot be physically deleted to preserve financial audit trail. Use soft_delete() for manual receipts.")
 
+    @classmethod
+    def _generate_unique_short_code(cls) -> str:
+        for _ in range(20):
+            code = generate_short_code()
+            if not cls.all_objects.filter(short_code=code).exists():
+                return code
+        raise RuntimeError("Could not generate a unique receipt short code.")
+
     def save(self, *args, **kwargs):
         if not self.receipt_number:
             self.receipt_number = IdGenerator.generate_receipt_number()
+        if not self.short_code:
+            self.short_code = self._generate_unique_short_code()
         self.full_clean()
         super().save(*args, **kwargs)
 

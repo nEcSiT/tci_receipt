@@ -41,13 +41,13 @@ class ReceiptPdfService:
     Ensures that phone numbers are NEVER rendered in the document.
     """
 
+    _logo_base64_cache: str | None = None
+
     @classmethod
-    def render_pdf(cls, receipt: Receipt) -> bytes:
-        """
-        Renders the PDF template for a receipt and compiles it into bytes.
-        """
+    def _get_logo_base64(cls) -> str:
+        if cls._logo_base64_cache is not None:
+            return cls._logo_base64_cache
         import base64
-        import weasyprint
 
         logo_path = settings.BASE_DIR / "static" / "img" / "tci_hlc-logo.png"
         logo_base64 = ""
@@ -57,11 +57,20 @@ class ReceiptPdfService:
                     logo_base64 = f"data:image/png;base64,{base64.b64encode(f.read()).decode('utf-8')}"
             except Exception:
                 logo_base64 = ""
+        cls._logo_base64_cache = logo_base64
+        return logo_base64
+
+    @classmethod
+    def render_pdf(cls, receipt: Receipt) -> bytes:
+        """
+        Renders the PDF template for a receipt and compiles it into bytes.
+        """
+        import weasyprint
 
         context = {
             "receipt": receipt,
             "verification_url": f"/receipts/verify/{receipt.receipt_number}/",
-            "logo_base64": logo_base64,
+            "logo_base64": cls._get_logo_base64(),
         }
         html_string = render_to_string("receipts/receipt_pdf.html", context)
         html = weasyprint.HTML(string=html_string)
@@ -111,9 +120,8 @@ class ReceiptDeliveryService:
             elif contrib.temporary_contributor and contrib.temporary_contributor.phone_number:
                 phone = contrib.temporary_contributor.phone_number
 
-        # Generate secure access link
-        token = ReceiptService.generate_secure_access_token(receipt)
-        secure_link = ReceiptService.build_public_access_url(token)
+        # Generate short secure access link
+        secure_link = ReceiptService.build_short_access_url(receipt)
 
         if not phone:
             # Record failed delivery due to missing phone; does NOT fail the contribution
@@ -251,17 +259,20 @@ class ReceiptService:
             generated_at=timezone.now(),
         )
 
-        # Generate and store PDF
-        try:
-            stored_key = ReceiptPdfService.generate_and_store_pdf(receipt)
-            if stored_key != storage_key:
-                receipt.pdf_storage_key = stored_key
+        # Generate and store PDF (offload to Celery when async workers are active)
+        if not getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+            from apps.receipts.tasks import enqueue_receipt_pdf_generation
+            enqueue_receipt_pdf_generation(receipt.id)
+        else:
+            try:
+                stored_key = ReceiptPdfService.generate_and_store_pdf(receipt)
+                if stored_key != storage_key:
+                    receipt.pdf_storage_key = stored_key
+                    receipt.save(update_fields=["pdf_storage_key"])
+            except Exception as e:
+                logger.error("Failed to generate PDF for receipt %s: %s", receipt.receipt_number, e)
+                receipt.pdf_storage_key = storage_key
                 receipt.save(update_fields=["pdf_storage_key"])
-        except Exception as e:
-            logger.error("Failed to generate PDF for receipt %s: %s", receipt.receipt_number, e)
-            # Store fallback indicator; manual action can retry PDF generation
-            receipt.pdf_storage_key = storage_key
-            receipt.save(update_fields=["pdf_storage_key"])
 
         # Audit Log
         AuditService.log(
@@ -344,9 +355,8 @@ class ReceiptService:
         elif contribution.temporary_contributor and contribution.temporary_contributor.phone_number:
             raw_phone = contribution.temporary_contributor.phone_number
 
-        # 3. Secure access link and template message rendering
-        token = cls.generate_secure_access_token(receipt)
-        secure_link = cls.build_public_access_url(token)
+        # 3. Short secure access link and template message rendering
+        secure_link = cls.build_short_access_url(receipt)
 
         message, template = NotificationTemplateService.build_thank_you_message(
             first_name=first_name,
@@ -723,22 +733,49 @@ class ReceiptService:
         return signer.sign(str(receipt.id))
 
     @classmethod
+    def _public_base_url(cls) -> str:
+        base = getattr(settings, "PUBLIC_APP_URL", "") or "https://portal.tcihlc.org"
+        base = base.strip().rstrip("/")
+        if not base.startswith("http://") and not base.startswith("https://"):
+            base = f"https://{base}"
+        if not getattr(settings, "DEBUG", False) and base.startswith("http://"):
+            base = "https://" + base[len("http://"):]
+        return base
+
+    @classmethod
     def build_public_access_url(cls, token: str) -> str:
         """
         Builds a complete, trusted public application address for SMS receipt access.
         Enforces HTTPS in production and prevents localhost addresses or relative paths
         from being dispatched to external contributors.
         """
-        base = getattr(settings, "PUBLIC_APP_URL", "")
-        if not base:
-            base = "https://portal.tcihlc.org"
-        base = base.strip().rstrip("/")
-        if not base.startswith("http://") and not base.startswith("https://"):
-            base = f"https://{base}"
-        # In non-DEBUG or production, force https
-        if not getattr(settings, "DEBUG", False) and base.startswith("http://"):
-            base = "https://" + base[len("http://"):]
-        return f"{base}/receipts/access/{token}/"
+        return f"{cls._public_base_url()}/receipts/access/{token}/"
+
+    @classmethod
+    def build_short_access_url(cls, receipt: Receipt) -> str:
+        """Builds a short, trusted public URL (/rc/<code>/) for SMS receipt delivery."""
+        if not receipt.short_code:
+            receipt.save(update_fields=["short_code", "updated_at"])
+        return f"{cls._public_base_url()}/rc/{receipt.short_code}/"
+
+    @classmethod
+    def resolve_short_code(cls, code: str) -> tuple[Receipt | None, str | None]:
+        """Resolves a receipt by its short code, checking expiry against generated_at."""
+        clean_code = (code or "").strip()
+        if not clean_code or len(clean_code) > 16 or not clean_code.isalnum():
+            return None, "INVALID"
+        receipt = Receipt.all_objects.filter(short_code=clean_code).select_related(
+            "contribution__member",
+            "contribution__temporary_contributor",
+            "contribution__contribution_type",
+            "generated_by_user",
+        ).first()
+        if not receipt:
+            return None, "NOT_FOUND"
+        max_age = getattr(settings, "RECEIPT_ACCESS_TOKEN_MAX_AGE", 86400)
+        if max_age < 0 or (timezone.now() - receipt.generated_at).total_seconds() > max_age:
+            return None, "EXPIRED"
+        return receipt, None
 
     @classmethod
     def resolve_access_token(cls, token: str) -> tuple[Receipt | None, str | None]:

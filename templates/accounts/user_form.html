@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}{% if is_create %}Add System User{% else %}Edit {{ target_user.full_name }}{% endif %}{% endblock %}
+{% block title %}{% if is_create %}Add System User{% else %}Edit {{ target_user.full_name }}{% endif %} — TCI Higher Life Center{% endblock %}
 {% block page_title %}{% if is_create %}Create New User{% else %}Edit User Profile{% endif %}{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'accounts:user_list' %}">System Users</a> &rsaquo;
+<strong>{% if is_create %}Add System User{% else %}Edit {{ target_user.full_name }}{% endif %}</strong>
+{% endblock %}
 
 {% block content %}
 <div style="max-width: 680px; margin: 0 auto;">

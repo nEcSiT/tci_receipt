@@ -1,0 +1,42 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Page Not Found — TCI Higher Life Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tci-hlc.css' %}">
+  <link rel="icon" type="image/png" href="{% static 'img/tci_hlc-logo.png' %}">
+</head>
+<body class="status-page">
+  <main class="status-card">
+    <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center Logo" class="status-logo">
+    <div class="status-icon status-icon--info" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+    </div>
+    <span class="badge badge-info" style="margin-bottom: 12px;">Not Found</span>
+    <h1 class="status-title">We couldn&rsquo;t find that page</h1>
+    <p class="status-message">
+      The record or link you opened does not exist, may have been moved, or is currently unavailable.
+    </p>
+    <p class="status-subtext">
+      If you followed an internal link and expected to see a record, confirm the link is correct or contact the System Administrator.
+    </p>
+    <div class="status-actions">
+      {% if user.is_authenticated %}
+      <a href="{% url 'core:dashboard' %}" class="btn btn-primary">Return to Dashboard</a>
+      <button type="button" class="btn btn-outline" onclick="if (history.length > 1) { history.back(); } else { window.location.href='{% url 'core:dashboard' %}'; }">Go Back</button>
+      {% else %}
+      <a href="{% url 'accounts:login' %}" class="btn btn-primary">Sign In</a>
+      <a href="{% url 'receipts:receipt_verify' %}" class="btn btn-outline">Verify Receipt</a>
+      {% endif %}
+    </div>
+  </main>
+</body>
+</html>

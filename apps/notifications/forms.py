@@ -44,7 +44,8 @@ class NotificationTemplateForm(forms.ModelForm):
         }
 
     def clean_template_body(self):
-        body = self.cleaned_data.get("template_body", "").strip()
+        raw_body = self.cleaned_data.get("template_body", "")
+        body = NotificationTemplateService.normalize_template_body(raw_body)
         if not body:
             raise ValidationError("Template wording cannot be blank.")
         # Validate approved placeholders

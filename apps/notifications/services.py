@@ -1,3 +1,4 @@
+import html
 import logging
 import re
 import string
@@ -49,6 +50,60 @@ class NotificationTemplateService:
     """
 
     ALLOWED_PLACEHOLDERS = ALLOWED_PLACEHOLDERS
+
+    _HTML_MARKER_RE = re.compile(
+        r"</?(?:p|div|br|ul|ol|li|strong|b|em|i)\b[^>]*>",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def normalize_template_body(cls, template_body: str) -> str:
+        """
+        Normalizes rich-text HTML or multi-line text into clean SMS-ready paragraph text.
+        Preserves explicit paragraph breaks (\\n\\n) and bullet lists while stripping HTML tags.
+        """
+        if not template_body:
+            return ""
+
+        text = template_body.replace("\r\n", "\n").replace("\r", "\n")
+
+        if cls._HTML_MARKER_RE.search(text):
+            # Convert inline emphasis to SMS-friendly markers before stripping tags
+            text = re.sub(
+                r"<(?:strong|b)\b[^>]*>(.*?)</(?:strong|b)>",
+                lambda m: f"*{m.group(1).strip()}*" if m.group(1).strip() else "",
+                text,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            text = re.sub(
+                r"<(?:em|i)\b[^>]*>(.*?)</(?:em|i)>",
+                lambda m: f"_{m.group(1).strip()}_" if m.group(1).strip() else "",
+                text,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            # Convert list items and line/paragraph breaks
+            text = re.sub(
+                r"<li\b[^>]*>(.*?)</li>",
+                lambda m: f"\n• {m.group(1).strip()}\n",
+                text,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+            text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+            text = re.sub(
+                r"</(?:p|div|ul|ol)>\s*<(?:p|div|ul|ol)\b[^>]*>",
+                "\n\n",
+                text,
+                flags=re.IGNORECASE,
+            )
+            text = re.sub(r"</?(?:p|div|ul|ol)\b[^>]*>", "\n\n", text, flags=re.IGNORECASE)
+            text = re.sub(r"<[^>]+>", "", text)
+            text = html.unescape(text)
+            text = text.replace("\xa0", " ")
+
+        lines = [line.rstrip() for line in text.split("\n")]
+        normalized = "\n".join(lines)
+        normalized = re.sub(r"\n{3,}", "\n\n", normalized)
+        return normalized.strip()
 
     @classmethod
     def extract_placeholders(cls, template_body: str) -> Set[str]:
@@ -107,6 +162,7 @@ class NotificationTemplateService:
         Validates that all placeholders in the template are allowed and that no
         unresolved placeholders remain in the output message.
         """
+        template_body = cls.normalize_template_body(template_body)
         cls.validate_template_body(template_body)
         placeholders = cls.extract_placeholders(template_body)
 
@@ -271,6 +327,7 @@ class NotificationTemplateService:
         Guarantees that no ambiguous duplicate active templates exist for the same
         (notification_type, contribution_type) pair by deactivating any existing one.
         """
+        template.template_body = cls.normalize_template_body(template.template_body)
         cls.validate_template_body(template.template_body)
         template.is_active = True
         template.updated_by = actor
@@ -321,6 +378,7 @@ class NotificationTemplateService:
         ):
             raise ValidationError("You do not have permission to manage SMS templates.")
 
+        template_body = cls.normalize_template_body(template_body)
         cls.validate_template_body(template_body)
 
         if template_id:
@@ -379,7 +437,8 @@ class NotificationTemplateService:
             defaults.update(sample_context)
 
         try:
-            rendered = cls.render_template(template_body, defaults)
+            normalized_body = cls.normalize_template_body(template_body)
+            rendered = cls.render_template(normalized_body, defaults)
             return rendered, True, None
         except Exception as e:
             return "", False, str(e)

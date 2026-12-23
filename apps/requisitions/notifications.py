@@ -39,3 +39,37 @@ def queue_decision(req, decision, actor):
         message=message, status=NotificationStatus.PENDING)
     transaction.on_commit(lambda: dispatch(item.pk), robust=True)
     return item
+
+
+def _build_requisition_short_url(req):
+    if not req.short_code:
+        return ''
+    from django.conf import settings
+    from django.urls import reverse
+    base = (getattr(settings, 'PUBLIC_APP_URL', '') or 'https://portal.tcihlc.org').strip().rstrip('/')
+    if not base.startswith('http://') and not base.startswith('https://'):
+        base = f'https://{base}'
+    if not getattr(settings, 'DEBUG', False) and base.startswith('http://'):
+        base = 'https://' + base[len('http://'):]
+    return f"{base}{reverse('requisition_short_link', args=[req.short_code])}"
+
+
+def queue_disbursement(req, disbursement, actor):
+    ref = f' Ref: {disbursement.transaction_reference}.' if disbursement.transaction_reference else ''
+    short_url = _build_requisition_short_url(req)
+    link_part = f' Submit receipt/proof of payment after use: {short_url}' if short_url else ''
+    message = (
+        f'{req.requisition_number} disbursed: GHS {disbursement.amount:.2f} '
+        f'via {disbursement.get_method_display()} to {disbursement.recipient_name}.{ref}{link_part}'
+    )
+    item = Notification.objects.create(
+        notification_type='REQUISITION_DISBURSED',
+        recipient_phone=disbursement.recipient_phone or req.requester_phone,
+        recipient_name=disbursement.recipient_name or req.requester_name,
+        related_record_type='Requisition',
+        related_record_id=req.pk,
+        message=message,
+        status=NotificationStatus.PENDING,
+    )
+    transaction.on_commit(lambda: dispatch(item.pk), robust=True)
+    return item

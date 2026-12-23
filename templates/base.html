@@ -16,93 +16,207 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="{% static 'img/tci_hlc-logo.png' %}">
 
-  <!-- HTMX for progressive enhancement -->
-  <script src="https://unpkg.com/htmx.org@1.9.12" defer></script>
-
   {% block extra_head %}{% endblock %}
 </head>
 <body>
   <div class="app-container">
     <!-- Sidebar (Brand Navy #011345) -->
     <aside class="app-sidebar" id="appSidebar">
-      <div class="sidebar-header" style="text-align: center; padding: 24px 16px 20px;">
-        <a href="{% url 'core:dashboard' %}" class="sidebar-logo" style="display: flex; flex-direction: column; align-items: center; text-align: center; text-decoration: none;">
-          <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center Logo" class="sidebar-logo-img" style="width: 68px; height: 68px; object-fit: contain; display: block; margin: 0 auto 12px auto;">
+      <div class="sidebar-header">
+        <a href="{% url 'core:dashboard' %}" class="sidebar-logo">
+          <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center Logo" class="sidebar-logo-img">
           <div>
-            <div class="sidebar-logo-text" style="font-size: 16px; font-weight: 700; letter-spacing: 0.3px; color: #ffffff; text-align: center;">TCI Higher Life Center</div>
-            <div class="sidebar-sublogo" style="margin-top: 4px; color: #FEC313; font-size: 11px; letter-spacing: 0.8px; text-align: center;">Financial Management</div>
+            <div class="sidebar-logo-text">TCI Higher Life Center</div>
+            <div class="sidebar-sublogo">Financial Management</div>
           </div>
         </a>
       </div>
 
-      <nav class="sidebar-nav">
+      <nav class="sidebar-nav" aria-label="Primary Navigation">
         <div class="nav-section-title">Operational</div>
         <a href="{% url 'core:dashboard' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          Dashboard
+          <span class="nav-link-label">Dashboard</span>
         </a>
-        <a href="{% url 'contributions:contribution_list' %}" class="nav-link {% if request.resolver_match.app_name == 'contributions' and request.resolver_match.url_name != 'welfare_overview' %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-          Contributions
-        </a>
-        <a href="{% url 'contributions:welfare_overview' %}" class="nav-link {% if request.resolver_match.url_name == 'welfare_overview' %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-          Welfare
-        </a>
-        <a href="{% url 'receipts:receipt_list' %}" class="nav-link {% if request.resolver_match.app_name == 'receipts' %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16l4-2 4 2 4-2 4 2V4a2 2 0 0 0-2-2z"/></svg>
-          Receipts
-        </a>
-        <a href="{% url 'members:member_list' %}" class="nav-link {% if request.resolver_match.app_name == 'members' %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Members
-        </a>
-        {% if user|has_perm:"requisition.view" %}
+
+        <!-- Contributions + nested workflows (Entry, Bulk, Excel, Welfare) -->
+        {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
+        <div class="nav-item-group {% if request.resolver_match.app_name == 'contributions' %}is-expanded{% endif %}">
+          <a href="{% url 'contributions:contribution_list' %}" class="nav-link {% if request.resolver_match.app_name == 'contributions' %}active{% endif %}" aria-haspopup="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span class="nav-link-label">Contributions</span>
+            <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <div class="nav-submenu" role="menu" aria-label="Contributions submenu">
+            <div class="nav-submenu-title">Contributions</div>
+            <a href="{% url 'contributions:contribution_list' %}" class="nav-submenu-link {% if request.resolver_match.app_name == 'contributions' and request.resolver_match.url_name == 'contribution_list' or request.resolver_match.url_name == 'contribution_detail' %}active{% endif %}">
+              All Contributions
+            </a>
+            {% if is_system_administrator or user|has_perm:"contribution.create" %}
+            <a href="{% url 'contributions:contribution_create' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'contribution_create' %}active{% endif %}">
+              Record Contribution
+            </a>
+            <a href="{% url 'contributions:bulk_entry' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'bulk_entry' %}active{% endif %}">
+              Bulk Entry
+            </a>
+            <a href="{% url 'contributions:bulk_upload' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'bulk_upload' %}active{% endif %}">
+              Excel Upload
+            </a>
+            {% endif %}
+            <a href="{% url 'contributions:welfare_overview' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'welfare_overview' %}active{% endif %}">
+              Welfare Overview
+            </a>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Receipts + nested verification -->
+        {% if is_system_administrator or user|has_perm:"receipt.view_own" or user|has_perm:"contribution.view" %}
+        <div class="nav-item-group {% if request.resolver_match.app_name == 'receipts' %}is-expanded{% endif %}">
+          <a href="{% url 'receipts:receipt_list' %}" class="nav-link {% if request.resolver_match.app_name == 'receipts' %}active{% endif %}" aria-haspopup="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16l4-2 4 2 4-2 4 2V4a2 2 0 0 0-2-2z"/></svg>
+            <span class="nav-link-label">Receipts</span>
+            <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <div class="nav-submenu" role="menu" aria-label="Receipts submenu">
+            <div class="nav-submenu-title">Receipts</div>
+            <a href="{% url 'receipts:receipt_list' %}" class="nav-submenu-link {% if request.resolver_match.app_name == 'receipts' and request.resolver_match.url_name != 'receipt_verify' and request.resolver_match.url_name != 'receipt_verify_number' %}active{% endif %}">
+              All Receipts
+            </a>
+            <a href="{% url 'receipts:receipt_verify' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'receipt_verify' or request.resolver_match.url_name == 'receipt_verify_number' %}active{% endif %}">
+              Verify Receipt
+            </a>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Members + nested directory tools (Register, Import, Temporary, Linking, Merges) -->
+        {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.create" or user|has_perm:"member.edit" or user|has_perm:"member.merge.request" or user|has_perm:"member.merge.approve" %}
+        <div class="nav-item-group {% if request.resolver_match.app_name == 'members' %}is-expanded{% endif %}">
+          <a href="{% url 'members:member_list' %}" class="nav-link {% if request.resolver_match.app_name == 'members' %}active{% endif %}" aria-haspopup="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="nav-link-label">Members</span>
+            <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <div class="nav-submenu" role="menu" aria-label="Members submenu">
+            <div class="nav-submenu-title">Members</div>
+            <a href="{% url 'members:member_list' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'member_list' or request.resolver_match.url_name == 'member_detail' or request.resolver_match.url_name == 'member_edit' %}active{% endif %}">
+              Member Directory
+            </a>
+            {% if is_system_administrator or user|has_perm:"member.create" %}
+            <a href="{% url 'members:member_create' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'member_create' %}active{% endif %}">
+              Register Member
+            </a>
+            <a href="{% url 'members:member_import' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'member_import' or request.resolver_match.url_name == 'member_import_confirm' %}active{% endif %}">
+              Import Members
+            </a>
+            {% endif %}
+            {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.create" or user|has_perm:"member.edit" %}
+            <a href="{% url 'members:temporary_list' %}" class="nav-submenu-link {% if 'temporary' in request.resolver_match.url_name %}active{% endif %}">
+              Temporary Contributors
+            </a>
+            {% endif %}
+            {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.edit" %}
+            <a href="{% url 'members:linking_request_list' %}" class="nav-submenu-link {% if 'linking_request' in request.resolver_match.url_name %}active{% endif %}">
+              Linking Requests
+            </a>
+            {% endif %}
+            {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.merge.request" or user|has_perm:"member.merge.approve" %}
+            <a href="{% url 'members:merge_list' %}" class="nav-submenu-link {% if 'merge' in request.resolver_match.url_name %}active{% endif %}">
+              Merge Requests
+            </a>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if is_system_administrator or user|has_perm:"requisition.view" %}
         <a href="{% url 'requisitions:queue' %}" class="nav-link {% if request.resolver_match.app_name == 'requisitions' %}active{% endif %}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
-          Requisitions
+          <span class="nav-link-label">Requisitions</span>
         </a>
         {% endif %}
 
+        {% if is_system_administrator or user|has_perm:"notification.view" or user|has_perm:"contribution.view" or user|has_perm:"template.manage" or user|has_perm:"notification.manage" or user|has_perm:"report.view" or user|has_perm:"user.manage" or user|has_perm:"audit.view" %}
         <div class="nav-section-title">Administration</div>
-        {% if is_system_administrator or user|has_perm:"notification.view" %}
-        <a href="{% url 'notifications:notification_list' %}" class="nav-link {% if request.resolver_match.app_name == 'notifications' and 'template' not in request.resolver_match.url_name %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          Notifications
-        </a>
         {% endif %}
-        {% if is_system_administrator or user|has_perm:"template.manage" %}
-        <a href="{% url 'notifications:template_list' %}" class="nav-link {% if 'template' in request.resolver_match.url_name %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-          SMS Templates
-        </a>
+
+        <!-- Notifications + nested Manual Actions & SMS Templates -->
+        {% if is_system_administrator or user|has_perm:"notification.view" or user|has_perm:"contribution.view" or user|has_perm:"template.manage" or user|has_perm:"notification.manage" %}
+        <div class="nav-item-group nav-item-group--bottom {% if request.resolver_match.app_name == 'notifications' %}is-expanded{% endif %}">
+          <a href="{% if is_system_administrator or user|has_perm:'notification.view' %}{% url 'notifications:notification_list' %}{% elif user|has_perm:'contribution.view' %}{% url 'notifications:manual_action_list' %}{% else %}{% url 'notifications:template_list' %}{% endif %}" class="nav-link {% if request.resolver_match.app_name == 'notifications' %}active{% endif %}" aria-haspopup="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="nav-link-label">Notifications</span>
+            <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <div class="nav-submenu" role="menu" aria-label="Notifications submenu">
+            <div class="nav-submenu-title">Notifications &amp; Alerts</div>
+            {% if is_system_administrator or user|has_perm:"notification.view" %}
+            <a href="{% url 'notifications:notification_list' %}" class="nav-submenu-link {% if request.resolver_match.app_name == 'notifications' and 'template' not in request.resolver_match.url_name and 'manual_action' not in request.resolver_match.url_name %}active{% endif %}">
+              Notification History
+            </a>
+            {% endif %}
+            {% if is_system_administrator or user|has_perm:"notification.view" or user|has_perm:"contribution.view" %}
+            <a href="{% url 'notifications:manual_action_list' %}" class="nav-submenu-link {% if 'manual_action' in request.resolver_match.url_name %}active{% endif %}">
+              Manual Actions
+            </a>
+            {% endif %}
+            {% if is_system_administrator or user|has_perm:"template.manage" or user|has_perm:"notification.manage" %}
+            <a href="{% url 'notifications:template_list' %}" class="nav-submenu-link {% if 'template' in request.resolver_match.url_name %}active{% endif %}">
+              SMS Templates
+            </a>
+            {% endif %}
+          </div>
+        </div>
         {% endif %}
-        {% if user|has_perm:"report.view" %}
+
+        {% if is_system_administrator or user|has_perm:"report.view" %}
         <a href="{% url 'reports:payment_summary' %}" class="nav-link {% if request.resolver_match.app_name == 'reports' or request.resolver_match.url_name == 'payment_summary' %}active{% endif %}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          Reports
+          <span class="nav-link-label">Reports</span>
         </a>
         {% endif %}
 
+        <!-- Users & Roles + nested User Creation & Role Management -->
         {% if is_system_administrator or user|has_perm:"user.manage" %}
-        <a href="{% url 'accounts:user_list' %}" class="nav-link {% if 'user' in request.resolver_match.url_name %}active{% endif %}">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-          Users & Roles
-        </a>
+        <div class="nav-item-group nav-item-group--bottom {% if 'user' in request.resolver_match.url_name or 'role' in request.resolver_match.url_name %}is-expanded{% endif %}">
+          <a href="{% url 'accounts:user_list' %}" class="nav-link {% if 'user' in request.resolver_match.url_name or 'role' in request.resolver_match.url_name %}active{% endif %}" aria-haspopup="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+            <span class="nav-link-label">Users &amp; Roles</span>
+            <svg class="nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+          <div class="nav-submenu" role="menu" aria-label="Users and Roles submenu">
+            <div class="nav-submenu-title">Access Control</div>
+            <a href="{% url 'accounts:user_list' %}" class="nav-submenu-link {% if 'user' in request.resolver_match.url_name and request.resolver_match.url_name != 'user_create' %}active{% endif %}">
+              System Users
+            </a>
+            <a href="{% url 'accounts:user_create' %}" class="nav-submenu-link {% if request.resolver_match.url_name == 'user_create' %}active{% endif %}">
+              Add System User
+            </a>
+            {% if is_system_administrator %}
+            <a href="{% url 'accounts:role_list' %}" class="nav-submenu-link {% if 'role' in request.resolver_match.url_name %}active{% endif %}">
+              Roles &amp; Permissions
+            </a>
+            {% endif %}
+          </div>
+        </div>
         {% endif %}
 
         {% if is_system_administrator or user|has_perm:"audit.view" %}
         <a href="{% url 'audit:log_list' %}" class="nav-link {% if request.resolver_match.app_name == 'audit' %}active{% endif %}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          Audit Logs
+          <span class="nav-link-label">Audit Logs</span>
         </a>
         {% endif %}
       </nav>
 
       <div class="sidebar-footer">
-        <a href="{% url 'accounts:logout' %}" class="btn btn-outline btn-sm" style="width: 100%; border-color: rgba(255,255,255,0.2); color: rgba(255,255,255,0.85);">
-          Sign Out
-        </a>
+        <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline btn-sm" style="width: 100%; border-color: rgba(255,255,255,0.2); color: rgba(255,255,255,0.85);">
+            Sign Out
+          </button>
+        </form>
       </div>
     </aside>
 
@@ -159,17 +273,68 @@
   </div>
 
   <script>
-    // Responsive sidebar toggle for mobile / smaller screens
+    // Responsive sidebar toggle & mobile accordion submenu handling
     const toggleBtn = document.getElementById('sidebarToggle');
     const sidebar = document.getElementById('appSidebar');
+    const syncMobileToggle = () => {
+      if (!toggleBtn) return;
+      toggleBtn.style.display = window.innerWidth <= 900 ? 'inline-flex' : 'none';
+    };
     if (toggleBtn && sidebar) {
-      if (window.innerWidth <= 900) {
-        toggleBtn.style.display = 'inline-flex';
-      }
+      syncMobileToggle();
+      window.addEventListener('resize', syncMobileToggle);
       toggleBtn.addEventListener('click', () => {
         sidebar.classList.toggle('open');
       });
     }
+    document.querySelectorAll('.nav-item-group > .nav-link').forEach((link) => {
+      link.addEventListener('click', (event) => {
+        if (window.innerWidth <= 900) {
+          const group = link.closest('.nav-item-group');
+          if (group && !group.classList.contains('is-expanded')) {
+            event.preventDefault();
+            group.classList.add('is-expanded');
+          }
+        }
+      });
+    });
+
+    // Delegated copy-link handler for embedded share links (never renders raw URL)
+    function _fallbackCopyText(text, onDone) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      try {
+        document.execCommand('copy');
+        onDone();
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest('.copy-share-link-btn');
+      if (!btn) return;
+      const url = btn.getAttribute('data-copy-url');
+      if (!url) return;
+      const original = btn.dataset.originalLabel || btn.textContent.trim();
+      btn.dataset.originalLabel = original;
+      const markCopied = () => {
+        btn.textContent = 'Copied!';
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => { btn.textContent = original; }, 2000);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(markCopied).catch(() => _fallbackCopyText(url, markCopied));
+      } else {
+        _fallbackCopyText(url, markCopied);
+      }
+    });
   </script>
   {% block extra_js %}{% endblock %}
 </body>

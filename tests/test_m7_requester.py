@@ -97,7 +97,7 @@ def test_public_browser_flow_and_audit(client, system_admin):
     assert client.post(location, {'action': 'submit'}).status_code == 400
     assert client.post(location, {**VALID, 'action': 'submit'}).status_code == 302
     confirmation = client.get(location)
-    assert b'Your request has been submitted' in confirmation.content
+    assert b'Thank you for submitting your requisition' in confirmation.content
     assert b'name="requester_member"' not in confirmation.content
     audit = AuditLog.objects.get(action='REQUISITION_SUBMITTED')
     assert audit.user_id is None

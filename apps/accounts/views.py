@@ -1,7 +1,9 @@
 import logging
 from django.contrib import messages
+from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError, PermissionDenied
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
@@ -14,6 +16,7 @@ from apps.accounts.decorators import permission_required, system_admin_required
 from apps.accounts.models import User, Role, Permission, UserRole, RolePermission, PasswordResetToken, AdminRecoverySession
 from apps.accounts.services import AuthService, AdminRecoveryService, UserService, RoleService, RolePermissionService
 from apps.audit.models import AuditLog
+from apps.core.utils.security import get_client_ip, increment_rate_limit, is_rate_limited
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +57,12 @@ class LoginView(View):
 
 
 class LogoutView(View):
-    """Terminates session and emits audit record."""
+    """Terminates session via POST and emits audit record."""
 
-    def get(self, request):
+    def post(self, request):
         AuthService.logout(request)
         messages.info(request, "You have been logged out successfully.")
         return redirect("accounts:login")
-
-    def post(self, request):
-        return self.get(request)
 
 
 class PasswordResetRequestView(View):
@@ -72,14 +72,12 @@ class PasswordResetRequestView(View):
         return render(request, "accounts/password_reset_request.html")
 
     def post(self, request):
-        client_ip = request.META.get("REMOTE_ADDR", "unknown")
+        client_ip = get_client_ip(request)
         rate_key = f"pwd-reset-req:{client_ip}"
-        attempts = cache.get(rate_key, 0)
-        if attempts >= 10:
+        if is_rate_limited(rate_key, limit=10, timeout=600):
             return render(request, "accounts/password_reset_request.html", {
                 "error": "Too many password reset requests. Please wait a few minutes and try again."
             }, status=429)
-        cache.set(rate_key, attempts + 1, 600)
 
         email = request.POST.get("email", "")
         reset_url_base = request.build_absolute_uri("/password-reset/confirm/")
@@ -122,14 +120,12 @@ class AdminRecoveryInitiateView(View):
         return render(request, "accounts/recovery_initiate.html")
 
     def post(self, request):
-        client_ip = request.META.get("REMOTE_ADDR", "unknown")
+        client_ip = get_client_ip(request)
         rate_key = f"admin-rec-init:{client_ip}"
-        attempts = cache.get(rate_key, 0)
-        if attempts >= 5:
+        if is_rate_limited(rate_key, limit=5, timeout=900):
             return render(request, "accounts/recovery_initiate.html", {
                 "error": "Too many recovery attempts. Please wait 15 minutes before trying again."
             }, status=429)
-        cache.set(rate_key, attempts + 1, 900)
 
         email = request.POST.get("email", "")
         session, email_otp, phone_otp, error = AdminRecoveryService.initiate_recovery(email)
@@ -186,7 +182,7 @@ class AdminRecoveryVerifyView(View):
         if step == "email":
             success, error = AdminRecoveryService.verify_email_otp(session_token, otp)
             if not success:
-                cache.set(attempt_key, failed_attempts + 1, 900)
+                increment_rate_limit(attempt_key, 900)
                 return render(request, "accounts/recovery_verify.html", {
                     "session": session,
                     "error": error,
@@ -197,12 +193,10 @@ class AdminRecoveryVerifyView(View):
         elif step == "phone":
             success, error = AdminRecoveryService.verify_phone_otp(session_token, otp)
             if not success:
-                cache.set(attempt_key, failed_attempts + 1, 900)
+                increment_rate_limit(attempt_key, 900)
                 return render(request, "accounts/recovery_verify.html", {
                     "session": session,
                     "error": error,
-                    "dev_email_otp": request.session.get("dev_email_otp"),
-                    "dev_phone_otp": request.session.get("dev_phone_otp"),
                 }, status=400)
             cache.delete(attempt_key)
             messages.success(request, "Verification complete! You may now set a new password.")
@@ -343,9 +337,12 @@ class UserListView(View):
             users = users.filter(user_roles__role__name=role_filter)
 
         roles = Role.objects.filter(is_active=True).exclude(name__in=[Role.SYSTEM_ADMINISTRATOR, Role.SYSTEM_USER])
+        paginator = Paginator(users, 25)
+        page_obj = paginator.get_page(request.GET.get("page", 1))
 
         return render(request, "accounts/user_list.html", {
-            "users": users,
+            "users": page_obj,
+            "page_obj": page_obj,
             "roles": roles,
             "query": query,
             "status_filter": status_filter,
@@ -381,6 +378,13 @@ class UserCreateView(View):
         initial_password = request.POST.get("password", "").strip() or None
 
         try:
+            if initial_password:
+                candidate = User(
+                    email=email,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                validate_password(initial_password, user=candidate)
             user = UserService.create_system_user(
                 creator=request.user,
                 email=email,
@@ -477,8 +481,12 @@ class UserToggleStatusView(View):
             raise PermissionDenied("You do not have permission to toggle user status.")
 
         user = get_object_or_404(User, id=user_id)
-        action = request.POST.get("action")  # 'activate' or 'deactivate'
+        action = (request.POST.get("action") or "").strip()  # 'activate' or 'deactivate'
         reason = request.POST.get("reason", "")
+
+        if action not in {"activate", "deactivate"}:
+            messages.error(request, "Invalid action. Expected 'activate' or 'deactivate'.")
+            return redirect("accounts:user_list")
 
         try:
             is_active = (action == "activate")

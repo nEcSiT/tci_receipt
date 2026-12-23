@@ -189,6 +189,12 @@ class Contribution(UUIDBaseModel):
                 ),
                 name="automatic_contribution_requires_transaction"
             ),
+            # Duplicate protection rule: Provider Reference Number + Contribution Type for automatic giving
+            models.UniqueConstraint(
+                fields=["reference_number", "contribution_type"],
+                condition=models.Q(entry_method=EntryMethod.AUTOMATIC, reference_number__isnull=False),
+                name="unique_auto_contribution_ref_and_type",
+            ),
         ]
 
     def clean(self):
@@ -225,7 +231,10 @@ class Contribution(UUIDBaseModel):
         Returns human-readable summary of welfare covered months, e.g.:
         'Jan – Dec 2026' or 'Jan, Feb, Mar 2026'.
         """
-        coverages = list(self.welfare_coverages.order_by("year", "month"))
+        coverages = sorted(
+            self.welfare_coverages.all(),
+            key=lambda c: (c.year, c.month),
+        )
         if not coverages:
             return ""
 

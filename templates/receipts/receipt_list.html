@@ -19,10 +19,12 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       Verify Receipt
     </a>
+    {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
     <a href="{% url 'contributions:contribution_list' %}" class="btn btn-primary">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       View Contributions
     </a>
+    {% endif %}
   </div>
 </div>
 
@@ -49,9 +51,9 @@
     <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Created by authorized users</div>
   </div>
   {% if is_system_administrator and deleted_count > 0 %}
-  <div class="card" style="padding: 16px 20px; border-color: rgba(220, 53, 69, 0.3); background: rgba(220, 53, 69, 0.02);">
-    <div style="font-size: 13px; font-weight: 600; color: #dc3545; text-transform: uppercase;">Deleted / Revoked</div>
-    <div style="font-size: 28px; font-weight: 700; color: #dc3545; margin-top: 4px;">{{ deleted_count }}</div>
+  <div class="card" style="padding: 16px 20px; border-color: rgba(180, 35, 24, 0.35); background: var(--error-soft);">
+    <div style="font-size: 13px; font-weight: 600; color: var(--error); text-transform: uppercase;">Deleted / Revoked</div>
+    <div style="font-size: 28px; font-weight: 700; color: var(--error); margin-top: 4px;">{{ deleted_count }}</div>
     <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Historical soft-deleted records</div>
   </div>
   {% endif %}
@@ -211,9 +213,11 @@
                 Receipts are generated automatically upon successful payment or manually from contribution records.
               {% endif %}
             </p>
+            {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
             <a href="{% url 'contributions:contribution_list' %}" class="btn btn-primary btn-sm">
               Inspect Contributions
             </a>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

@@ -1,10 +1,11 @@
 import csv
 import io
 import openpyxl
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Sum
 from apps.contributions.models import Contribution
+from apps.core.utils.security import sanitize_csv_cell
 from apps.receipts.models import Receipt
-from apps.requisitions.models import Requisition
+from apps.requisitions.models import Requisition, ApprovalDecision
 from apps.members.models import Member
 from apps.audit.models import AuditLog
 
@@ -16,9 +17,9 @@ class ReportService:
     def export_to_csv(cls, headers: list[str], rows: list[list]) -> str:
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(headers)
+        writer.writerow([sanitize_csv_cell(h) for h in headers])
         for row in rows:
-            writer.writerow(row)
+            writer.writerow([sanitize_csv_cell(cell) for cell in row])
         return output.getvalue()
 
     @classmethod
@@ -35,7 +36,11 @@ class ReportService:
 
     @classmethod
     def generate_contribution_report(cls, queryset: QuerySet[Contribution] | None = None) -> tuple[list[str], list[list]]:
-        qs = queryset if queryset is not None else Contribution.objects.select_related("member", "temporary_contributor", "contribution_type", "recorded_by").all()
+        qs = (
+            queryset
+            if queryset is not None
+            else Contribution.objects.all()
+        ).select_related("member", "temporary_contributor", "contribution_type", "recorded_by", "receipt")
         headers = [
             "Contribution ID",
             "Receipt Number",
@@ -51,8 +56,9 @@ class ReportService:
             "Recorded By",
         ]
         rows = []
-        for c in qs:
-            receipt_num = c.receipt.receipt_number if hasattr(c, "receipt") else "N/A"
+        for c in qs.iterator(chunk_size=500):
+            receipt = getattr(c, "receipt", None)
+            receipt_num = receipt.receipt_number if receipt else "N/A"
             contributor = c.member.full_name if c.member else (str(c.temporary_contributor) if c.temporary_contributor else "Unknown")
             recorded = c.recorded_by.email if c.recorded_by else "System"
             rows.append([
@@ -73,7 +79,17 @@ class ReportService:
 
     @classmethod
     def generate_receipt_report(cls, queryset: QuerySet[Receipt] | None = None) -> tuple[list[str], list[list]]:
-        qs = queryset if queryset is not None else Receipt.all_objects.select_related("contribution", "generated_by_user").all()
+        qs = (
+            queryset
+            if queryset is not None
+            else Receipt.all_objects.all()
+        ).select_related(
+            "contribution",
+            "contribution__member",
+            "contribution__temporary_contributor",
+            "contribution__contribution_type",
+            "generated_by_user",
+        )
         headers = [
             "Receipt Number",
             "Contribution ID",
@@ -87,7 +103,7 @@ class ReportService:
             "Status",
         ]
         rows = []
-        for r in qs:
+        for r in qs.iterator(chunk_size=500):
             c = r.contribution
             contributor = c.member.full_name if c.member else (str(c.temporary_contributor) if c.temporary_contributor else "Unknown")
             gen_by = "System" if r.generated_by_system else (r.generated_by_user.email if r.generated_by_user else "Unknown")
@@ -107,7 +123,23 @@ class ReportService:
 
     @classmethod
     def generate_requisition_report(cls, queryset: QuerySet[Requisition] | None = None) -> tuple[list[str], list[list]]:
-        qs = queryset if queryset is not None else Requisition.objects.all()
+        from decimal import Decimal
+        from django.db.models import OuterRef, Subquery
+        from apps.requisitions.models import RequisitionApproval
+
+        latest_approval_qs = RequisitionApproval.objects.filter(
+            requisition=OuterRef("pk")
+        ).order_by("-created_at")
+
+        qs = (
+            queryset
+            if queryset is not None
+            else Requisition.objects.all()
+        ).annotate(
+            _disbursed_total=Sum("disbursements__amount"),
+            _latest_decision=Subquery(latest_approval_qs.values("decision")[:1]),
+            _latest_approved_amount=Subquery(latest_approval_qs.values("approved_amount")[:1]),
+        )
         headers = [
             "Requisition ID",
             "Requester",
@@ -123,8 +155,14 @@ class ReportService:
             "Created At",
         ]
         rows = []
-        for req in qs:
+        for req in qs.iterator(chunk_size=500):
             org = req.department or req.ministry or req.team or req.group_name or ""
+            approved_amt = (
+                req._latest_approved_amount
+                if req._latest_decision == ApprovalDecision.APPROVED
+                else None
+            )
+            disbursed_amt = req._disbursed_total or Decimal("0.00")
             rows.append([
                 req.requisition_number,
                 req.requester_name,
@@ -132,8 +170,8 @@ class ReportService:
                 org,
                 req.purpose,
                 req.amount_requested,
-                req.approved_amount or "N/A",
-                req.disbursed_amount,
+                approved_amt if approved_amt is not None else "N/A",
+                disbursed_amt,
                 req.preferred_disbursement_method or "",
                 req.status,
                 str(req.date_funds_needed or ""),

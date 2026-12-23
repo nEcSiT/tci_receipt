@@ -2,6 +2,11 @@
 
 {% block title %}{{ target_user.full_name }} — User Details{% endblock %}
 {% block page_title %}User Details{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'accounts:user_list' %}">System Users</a> &rsaquo;
+<strong>{{ target_user.full_name }}</strong>
+{% endblock %}
 
 {% block content %}
 <div style="margin-bottom: 24px;">

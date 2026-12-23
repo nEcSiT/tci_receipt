@@ -150,9 +150,13 @@
           </td>
           <td>
             {% if c.member %}
+              {% if is_system_administrator or user|has_perm:"member.view" %}
               <a href="{% url 'members:member_detail' c.member.id %}" style="font-weight: 600; color: var(--navy-dark);">
                 {{ c.member.full_name }}
               </a>
+              {% else %}
+              <span style="font-weight: 600; color: var(--navy-dark);">{{ c.member.full_name }}</span>
+              {% endif %}
               <div style="font-size: 11px; color: var(--text-muted);">{{ c.member.member_number }}</div>
             {% elif c.temporary_contributor %}
               <span style="font-weight: 600; color: var(--color-orange);">

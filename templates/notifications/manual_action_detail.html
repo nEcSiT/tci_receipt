@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Manual Action Detail — TCI Higher Life Center{% endblock %}
+{% block page_title %}Manual Action Detail{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'notifications:manual_action_list' %}">Manual Actions</a> &rsaquo;
+<strong>Detail</strong>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 20px;">
+  <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div>
+      <h3 class="card-title">{{ action.get_action_type_display }}</h3>
+      <p style="font-size: 12px; color: var(--text-muted); margin: 4px 0 0 0;">ID: {{ action.id }}</p>
+    </div>
+    <div style="display: flex; gap: 8px;">
+      <span class="badge {% if action.priority == 'CRITICAL' or action.priority == 'HIGH' %}badge-danger{% else %}badge-neutral{% endif %}">{{ action.get_priority_display }}</span>
+      <span class="badge {% if action.status == 'RESOLVED' %}badge-success{% elif action.status == 'OPEN' %}badge-warning{% else %}badge-neutral{% endif %}">{{ action.get_status_display }}</span>
+    </div>
+  </div>
+
+  <p style="font-size: 15px; line-height: 1.5; margin-bottom: 16px;">{{ action.description }}</p>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; padding: 16px; background: var(--surface-subtle); border-radius: 6px; margin-bottom: 20px;">
+    <div>
+      <div style="font-size: 12px; color: var(--text-secondary);">Related Record</div>
+      <div><strong>{{ action.related_record_type|default:"—" }}</strong>{% if action.related_record_id %} ({{ action.related_record_id }}){% endif %}</div>
+    </div>
+    <div>
+      <div style="font-size: 12px; color: var(--text-secondary);">Attempts</div>
+      <div><strong>{{ action.attempt_count }}</strong></div>
+    </div>
+    <div>
+      <div style="font-size: 12px; color: var(--text-secondary);">Created At</div>
+      <div><strong>{{ action.created_at|date:"Y-m-d H:i" }}</strong></div>
+    </div>
+    {% if action.resolved_at %}
+    <div>
+      <div style="font-size: 12px; color: var(--text-secondary);">Resolved By</div>
+      <div><strong>{{ action.resolved_by.full_name|default:action.resolved_by.email }}</strong> ({{ action.resolved_at|date:"Y-m-d H:i" }})</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if action.resolution_notes %}
+  <div style="margin-bottom: 20px; padding: 14px; border-left: 4px solid var(--brand-navy); background: var(--surface);">
+    <strong>Resolution Notes:</strong>
+    <p style="margin: 6px 0 0 0;">{{ action.resolution_notes }}</p>
+  </div>
+  {% endif %}
+
+  {% if action.status != 'RESOLVED' %}
+  <div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start;">
+    {% if can_retry %}
+    <form method="post" action="{% url 'notifications:manual_action_retry' action.id %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline">Retry Automated Action</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <hr style="margin: 24px 0; border: none; border-top: 1px solid var(--border-color);">
+
+  <form method="post" action="{% url 'notifications:manual_action_resolve' action.id %}">
+    {% csrf_token %}
+    <div style="margin-bottom: 12px;">
+      <label for="resolution_notes" style="display: block; font-weight: 600; margin-bottom: 6px;">Resolution Notes</label>
+      <textarea id="resolution_notes" name="resolution_notes" rows="3" class="form-control" required placeholder="Document how this issue was verified or resolved..."></textarea>
+    </div>
+    <button type="submit" class="btn btn-primary">Mark as Resolved</button>
+    <a href="{% url 'notifications:manual_action_list' %}" class="btn btn-outline" style="margin-left: 8px;">Back to Queue</a>
+  </form>
+  {% else %}
+  <a href="{% url 'notifications:manual_action_list' %}" class="btn btn-outline">Back to Queue</a>
+  {% endif %}
+</div>
+{% endblock %}

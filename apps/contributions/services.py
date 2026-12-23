@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError, PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -627,14 +627,37 @@ class AutomaticPaymentService:
         clean_phone = (transaction_phone or "").strip()
         clean_ref = (provider_reference or "").strip()
         clean_desc = (custom_type_description or "").strip() if custom_type_description else None
+        if not clean_ref:
+            raise ValidationError("Provider reference is required.")
 
-        # 2. Section 6.12: Merchant Number Handling
-        # If transaction originates from the church's merchant number rather than a contributor:
+        # 2. Section 6.12: Merchant Number Handling (normalized phone variants)
         merchant_numbers = getattr(settings, "CHURCH_MERCHANT_NUMBERS", ["HLC_MERCHANT", "0240000000", "0550000000"])
-        if clean_phone in merchant_numbers:
-            payment_tx, _ = PaymentTransaction.objects.update_or_create(
-                provider_reference=clean_ref,
-                defaults={
+        merchant_variants = set()
+        for m in merchant_numbers:
+            m_str = str(m).strip()
+            if m_str:
+                merchant_variants.add(m_str)
+                merchant_variants.update(get_phone_lookup_variants(m_str))
+        phone_variants = set(get_phone_lookup_variants(clean_phone)) | ({clean_phone} if clean_phone else set())
+        is_merchant = bool(clean_phone and (phone_variants & merchant_variants))
+
+        def _get_or_lock_payment_tx(tx_defaults: dict) -> PaymentTransaction:
+            tx = (
+                PaymentTransaction.objects.select_for_update()
+                .filter(provider_reference=clean_ref)
+                .order_by("created_at")
+                .first()
+            )
+            if not tx:
+                return PaymentTransaction.objects.create(provider_reference=clean_ref, **tx_defaults)
+            for field, val in tx_defaults.items():
+                setattr(tx, field, val)
+            tx.save(update_fields=[*tx_defaults.keys(), "updated_at"])
+            return tx
+
+        if is_merchant:
+            with transaction.atomic():
+                payment_tx = _get_or_lock_payment_tx({
                     "provider": provider,
                     "transaction_phone": clean_phone,
                     "provider_name": provider_name or "Church Merchant",
@@ -643,43 +666,42 @@ class AutomaticPaymentService:
                     "status": PaymentTransactionStatus.SUCCESSFUL if status == PaymentStatus.SUCCESSFUL else status,
                     "confirmed_at": timezone.now() if status == PaymentStatus.SUCCESSFUL else None,
                     "provider_data": provider_data or {},
-                },
-            )
-            # Create Manual Action
-            action = ManualAction.objects.create(
-                action_type=ManualActionType.MERCHANT_TRANSACTION,
-                related_record_type="PaymentTransaction",
-                related_record_id=payment_tx.id,
-                description=(
-                    f"Automatic payment of {currency} {parsed_amount} received from church merchant number "
-                    f"{clean_phone} (Ref: {clean_ref}). Placed into manual review workflow without contributor receipt."
-                ),
-                attempt_count=1,
-                priority=ManualActionPriority.HIGH,
-                status=ManualActionStatus.OPEN,
-            )
-            # Notify authorized system user
-            Notification.objects.create(
-                notification_type=NotificationType.MERCHANT_TRANSACTION,
-                recipient_phone=clean_phone,
-                related_record_type="PaymentTransaction",
-                related_record_id=payment_tx.id,
-                message=f"Merchant transaction {clean_ref} received from church merchant number. Manual review required.",
-                status=NotificationStatus.PENDING,
-            )
-            AuditService.log(
-                action="MERCHANT_TRANSACTION_HELD",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
-                user=actor,
-                new_values={
-                    "provider_reference": clean_ref,
-                    "merchant_phone": clean_phone,
-                    "amount": str(parsed_amount),
-                    "manual_action_id": str(action.id),
-                },
-                result=AuditResult.SUCCESS,
-            )
+                })
+                # Create Manual Action
+                action = ManualAction.objects.create(
+                    action_type=ManualActionType.MERCHANT_TRANSACTION,
+                    related_record_type="PaymentTransaction",
+                    related_record_id=payment_tx.id,
+                    description=(
+                        f"Automatic payment of {currency} {parsed_amount} received from church merchant number "
+                        f"{clean_phone} (Ref: {clean_ref}). Placed into manual review workflow without contributor receipt."
+                    ),
+                    attempt_count=1,
+                    priority=ManualActionPriority.HIGH,
+                    status=ManualActionStatus.OPEN,
+                )
+                # Notify authorized system user
+                Notification.objects.create(
+                    notification_type=NotificationType.MERCHANT_TRANSACTION,
+                    recipient_phone=clean_phone,
+                    related_record_type="PaymentTransaction",
+                    related_record_id=payment_tx.id,
+                    message=f"Merchant transaction {clean_ref} received from church merchant number. Manual review required.",
+                    status=NotificationStatus.PENDING,
+                )
+                AuditService.log(
+                    action="MERCHANT_TRANSACTION_HELD",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "merchant_phone": clean_phone,
+                        "amount": str(parsed_amount),
+                        "manual_action_id": str(action.id),
+                    },
+                    result=AuditResult.SUCCESS,
+                )
             return {
                 "status": "MERCHANT_TRANSACTION",
                 "payment_transaction": payment_tx,
@@ -689,10 +711,9 @@ class AutomaticPaymentService:
                 "notification": None,
             }
 
-        # 3. Sections 6.3, 6.8, 6.9, 6.10: Handle Payment Status
-        payment_tx, _ = PaymentTransaction.objects.update_or_create(
-            provider_reference=clean_ref,
-            defaults={
+        with transaction.atomic():
+            # 3. Sections 6.3, 6.8, 6.9, 6.10: Lock/Upsert PaymentTransaction
+            payment_tx = _get_or_lock_payment_tx({
                 "provider": provider,
                 "transaction_phone": clean_phone,
                 "provider_name": provider_name,
@@ -702,216 +723,229 @@ class AutomaticPaymentService:
                 "failure_code": failure_code,
                 "failure_reason": failure_reason,
                 "provider_data": provider_data or {},
-            },
-        )
+            })
 
-        # 3a. Section 6.8: Failed Payment
-        if status == PaymentStatus.FAILED:
-            payment_tx.status = PaymentTransactionStatus.FAILED
-            payment_tx.failure_code = failure_code or "FAILED"
-            payment_tx.failure_reason = failure_reason or "Payment provider reported transaction failure."
-            payment_tx.save(update_fields=["status", "failure_code", "failure_reason", "updated_at"])
+            # 3a. Section 6.8: Failed Payment
+            if status == PaymentStatus.FAILED:
+                payment_tx.status = PaymentTransactionStatus.FAILED
+                payment_tx.failure_code = failure_code or "FAILED"
+                payment_tx.failure_reason = failure_reason or "Payment provider reported transaction failure."
+                payment_tx.save(update_fields=["status", "failure_code", "failure_reason", "updated_at"])
+
+                AuditService.log(
+                    action="PAYMENT_TRANSACTION_FAILED",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "phone": clean_phone,
+                        "amount": str(parsed_amount),
+                        "failure_code": payment_tx.failure_code,
+                        "failure_reason": payment_tx.failure_reason,
+                    },
+                    result=AuditResult.FAILURE,
+                )
+                return {
+                    "status": "FAILED",
+                    "payment_transaction": payment_tx,
+                    "contribution": None,
+                    "receipt": None,
+                    "notification": None,
+                }
+
+            # 3b. Section 6.9: Cancelled Payment
+            if status == PaymentStatus.CANCELLED:
+                payment_tx.status = PaymentTransactionStatus.CANCELLED
+                payment_tx.failure_code = failure_code or "USER_CANCELLED"
+                payment_tx.failure_reason = failure_reason or "Transaction was cancelled by the user."
+                payment_tx.save(update_fields=["status", "failure_code", "failure_reason", "updated_at"])
+
+                AuditService.log(
+                    action="PAYMENT_TRANSACTION_CANCELLED",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "phone": clean_phone,
+                        "amount": str(parsed_amount),
+                    },
+                    result=AuditResult.SUCCESS,
+                )
+                return {
+                    "status": "CANCELLED",
+                    "payment_transaction": payment_tx,
+                    "contribution": None,
+                    "receipt": None,
+                    "notification": None,
+                }
+
+            # 3c. Section 6.10: Delayed / Pending Payment
+            if status == PaymentStatus.PENDING:
+                payment_tx.status = PaymentTransactionStatus.PENDING
+                payment_tx.save(update_fields=["status", "updated_at"])
+
+                AuditService.log(
+                    action="PAYMENT_TRANSACTION_PENDING",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "phone": clean_phone,
+                        "amount": str(parsed_amount),
+                    },
+                    result=AuditResult.SUCCESS,
+                )
+                return {
+                    "status": "PENDING",
+                    "payment_transaction": payment_tx,
+                    "contribution": None,
+                    "receipt": None,
+                    "notification": None,
+                }
+
+            # Status is SUCCESSFUL -> confirm payment
+            payment_tx.status = PaymentTransactionStatus.SUCCESSFUL
+            payment_tx.confirmed_at = timezone.now()
+            payment_tx.save(update_fields=["status", "confirmed_at", "updated_at"])
+
+            # 4. Section 6.2: Validate Contribution Type
+            c_type = ContributionType.objects.filter(name__iexact=contribution_type_name.strip()).first()
+            if not c_type:
+                raise ValidationError(f"Invalid contribution type '{contribution_type_name}'.")
+
+            if c_type.name.strip().lower() == "other" and not clean_desc:
+                raise ValidationError("Description is required when contribution type is 'Other'.")
+
+            # 5. Section 6.11: Duplicate Detection (serialized under PaymentTransaction row lock)
+            # Rule: Provider Reference + Contribution Type
+            existing_tx_contributions = Contribution.objects.filter(
+                payment_transaction__provider_reference=clean_ref
+            ).select_related("contribution_type")
+
+            def _build_duplicate_response(existing_contrib: Contribution) -> dict:
+                payment_tx.status = PaymentTransactionStatus.DUPLICATE
+                payment_tx.failure_reason = (
+                    f"Duplicate transaction: Provider reference '{clean_ref}' with contribution type "
+                    f"'{c_type.name}' already recorded."
+                )
+                payment_tx.save(update_fields=["status", "failure_reason", "updated_at"])
+
+                AuditService.log(
+                    action="DUPLICATE_CONTRIBUTION_BLOCKED",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "contribution_type": c_type.name,
+                        "existing_contribution_number": existing_contrib.contribution_number,
+                    },
+                    result=AuditResult.FAILURE,
+                )
+                existing_receipt = getattr(existing_contrib, "receipt", None)
+                return {
+                    "status": "DUPLICATE",
+                    "payment_transaction": payment_tx,
+                    "contribution": existing_contrib,
+                    "receipt": existing_receipt,
+                    "notification": None,
+                }
+
+            exact_duplicate = existing_tx_contributions.filter(contribution_type=c_type).first()
+            if exact_duplicate:
+                return _build_duplicate_response(exact_duplicate)
+
+            # If same provider reference is received with a DIFFERENT contribution type -> Flag for review
+            if existing_tx_contributions.exists():
+                existing_names = [c.contribution_type.name for c in existing_tx_contributions]
+                action = ManualAction.objects.create(
+                    action_type=ManualActionType.DUPLICATE_TRANSACTION_REVIEW,
+                    related_record_type="PaymentTransaction",
+                    related_record_id=payment_tx.id,
+                    description=(
+                        f"Duplicate provider reference conflict: Reference '{clean_ref}' was previously recorded "
+                        f"under '{', '.join(existing_names)}' but is now received with type '{c_type.name}'. "
+                        f"Flagged for manual review."
+                    ),
+                    attempt_count=1,
+                    priority=ManualActionPriority.HIGH,
+                    status=ManualActionStatus.OPEN,
+                )
+                AuditService.log(
+                    action="CONTRIBUTION_FLAGGED_FOR_REVIEW",
+                    entity_type="PaymentTransaction",
+                    entity_id=payment_tx.id,
+                    user=actor,
+                    new_values={
+                        "provider_reference": clean_ref,
+                        "existing_types": existing_names,
+                        "new_type": c_type.name,
+                        "manual_action_id": str(action.id),
+                    },
+                    result=AuditResult.PARTIAL,
+                )
+                return {
+                    "status": "FLAGGED_FOR_REVIEW",
+                    "payment_transaction": payment_tx,
+                    "manual_action": action,
+                    "contribution": None,
+                    "receipt": None,
+                    "notification": None,
+                }
+
+            # 6. Sections 6.4, 6.5, 6.6: Automatic Contributor Identification
+            member, temporary_contributor = ContributorIdentificationService.identify_contributor(
+                phone_number=clean_phone,
+                provider=provider,
+                provider_name=provider_name,
+            )
+
+            # 7. Section 6.7: Record Successful Contribution
+            try:
+                with transaction.atomic():
+                    contribution = Contribution.objects.create(
+                        member=member,
+                        temporary_contributor=temporary_contributor,
+                        payment_transaction=payment_tx,
+                        contribution_type=c_type,
+                        custom_type_description=clean_desc,
+                        amount=parsed_amount,
+                        currency=currency,
+                        payment_mode=PaymentMode.MOBILE_MONEY,
+                        entry_method=EntryMethod.AUTOMATIC,
+                        reference_number=clean_ref,
+                        contribution_date=payment_tx.confirmed_at.date() if payment_tx.confirmed_at else timezone.localdate(),
+                        status=ContributionStatus.CONFIRMED,
+                        recorded_by=actor,
+                    )
+            except IntegrityError:
+                concurrent_duplicate = Contribution.objects.filter(
+                    entry_method=EntryMethod.AUTOMATIC,
+                    reference_number=clean_ref,
+                    contribution_type=c_type,
+                ).first()
+                if concurrent_duplicate:
+                    return _build_duplicate_response(concurrent_duplicate)
+                raise
 
             AuditService.log(
-                action="PAYMENT_TRANSACTION_FAILED",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
+                action="AUTOMATIC_CONTRIBUTION_RECORDED",
+                entity_type="Contribution",
+                entity_id=contribution.id,
                 user=actor,
                 new_values={
+                    "contribution_number": contribution.contribution_number,
                     "provider_reference": clean_ref,
-                    "phone": clean_phone,
                     "amount": str(parsed_amount),
-                    "failure_code": payment_tx.failure_code,
-                    "failure_reason": payment_tx.failure_reason,
-                },
-                result=AuditResult.FAILURE,
-            )
-            return {
-                "status": "FAILED",
-                "payment_transaction": payment_tx,
-                "contribution": None,
-                "receipt": None,
-                "notification": None,
-            }
-
-        # 3b. Section 6.9: Cancelled Payment
-        if status == PaymentStatus.CANCELLED:
-            payment_tx.status = PaymentTransactionStatus.CANCELLED
-            payment_tx.failure_code = failure_code or "USER_CANCELLED"
-            payment_tx.failure_reason = failure_reason or "Transaction was cancelled by the user."
-            payment_tx.save(update_fields=["status", "failure_code", "failure_reason", "updated_at"])
-
-            AuditService.log(
-                action="PAYMENT_TRANSACTION_CANCELLED",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
-                user=actor,
-                new_values={
-                    "provider_reference": clean_ref,
-                    "phone": clean_phone,
-                    "amount": str(parsed_amount),
-                },
-                result=AuditResult.SUCCESS,
-            )
-            return {
-                "status": "CANCELLED",
-                "payment_transaction": payment_tx,
-                "contribution": None,
-                "receipt": None,
-                "notification": None,
-            }
-
-        # 3c. Section 6.10: Delayed / Pending Payment
-        if status == PaymentStatus.PENDING:
-            payment_tx.status = PaymentTransactionStatus.PENDING
-            payment_tx.save(update_fields=["status", "updated_at"])
-
-            AuditService.log(
-                action="PAYMENT_TRANSACTION_PENDING",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
-                user=actor,
-                new_values={
-                    "provider_reference": clean_ref,
-                    "phone": clean_phone,
-                    "amount": str(parsed_amount),
-                },
-                result=AuditResult.SUCCESS,
-            )
-            return {
-                "status": "PENDING",
-                "payment_transaction": payment_tx,
-                "contribution": None,
-                "receipt": None,
-                "notification": None,
-            }
-
-        # Status is SUCCESSFUL -> confirm payment
-        payment_tx.status = PaymentTransactionStatus.SUCCESSFUL
-        payment_tx.confirmed_at = timezone.now()
-        payment_tx.save(update_fields=["status", "confirmed_at", "updated_at"])
-
-        # 4. Section 6.2: Validate Contribution Type
-        c_type = ContributionType.objects.filter(name__iexact=contribution_type_name.strip()).first()
-        if not c_type:
-            raise ValidationError(f"Invalid contribution type '{contribution_type_name}'.")
-
-        if c_type.name.strip().lower() == "other" and not clean_desc:
-            raise ValidationError("Description is required when contribution type is 'Other'.")
-
-        # 5. Section 6.11: Duplicate Detection
-        # Rule: Provider Reference + Contribution Type
-        existing_tx_contributions = Contribution.objects.filter(
-            payment_transaction__provider_reference=clean_ref
-        ).select_related("contribution_type")
-
-        exact_duplicate = existing_tx_contributions.filter(contribution_type=c_type).first()
-        if exact_duplicate:
-            payment_tx.status = PaymentTransactionStatus.DUPLICATE
-            payment_tx.failure_reason = (
-                f"Duplicate transaction: Provider reference '{clean_ref}' with contribution type "
-                f"'{c_type.name}' already recorded."
-            )
-            payment_tx.save(update_fields=["status", "failure_reason", "updated_at"])
-
-            AuditService.log(
-                action="DUPLICATE_CONTRIBUTION_BLOCKED",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
-                user=actor,
-                new_values={
-                    "provider_reference": clean_ref,
                     "contribution_type": c_type.name,
-                    "existing_contribution_number": exact_duplicate.contribution_number,
+                    "member_id": str(member.id) if member else None,
+                    "temporary_contributor_id": str(temporary_contributor.id) if temporary_contributor else None,
                 },
-                result=AuditResult.FAILURE,
+                result=AuditResult.SUCCESS,
             )
-            existing_receipt = getattr(exact_duplicate, "receipt", None)
-            return {
-                "status": "DUPLICATE",
-                "payment_transaction": payment_tx,
-                "contribution": exact_duplicate,
-                "receipt": existing_receipt,
-                "notification": None,
-            }
-
-        # If same provider reference is received with a DIFFERENT contribution type -> Flag for review
-        if existing_tx_contributions.exists():
-            existing_names = [c.contribution_type.name for c in existing_tx_contributions]
-            action = ManualAction.objects.create(
-                action_type=ManualActionType.DUPLICATE_TRANSACTION_REVIEW,
-                related_record_type="PaymentTransaction",
-                related_record_id=payment_tx.id,
-                description=(
-                    f"Duplicate provider reference conflict: Reference '{clean_ref}' was previously recorded "
-                    f"under '{', '.join(existing_names)}' but is now received with type '{c_type.name}'. "
-                    f"Flagged for manual review."
-                ),
-                attempt_count=1,
-                priority=ManualActionPriority.HIGH,
-                status=ManualActionStatus.OPEN,
-            )
-            AuditService.log(
-                action="CONTRIBUTION_FLAGGED_FOR_REVIEW",
-                entity_type="PaymentTransaction",
-                entity_id=payment_tx.id,
-                user=actor,
-                new_values={
-                    "provider_reference": clean_ref,
-                    "existing_types": existing_names,
-                    "new_type": c_type.name,
-                    "manual_action_id": str(action.id),
-                },
-                result=AuditResult.PARTIAL,
-            )
-            return {
-                "status": "FLAGGED_FOR_REVIEW",
-                "payment_transaction": payment_tx,
-                "manual_action": action,
-                "contribution": None,
-                "receipt": None,
-                "notification": None,
-            }
-
-        # 6. Sections 6.4, 6.5, 6.6: Automatic Contributor Identification
-        member, temporary_contributor = ContributorIdentificationService.identify_contributor(
-            phone_number=clean_phone,
-            provider=provider,
-            provider_name=provider_name,
-        )
-
-        # 7. Section 6.7: Record Successful Contribution
-        contribution = Contribution.objects.create(
-            member=member,
-            temporary_contributor=temporary_contributor,
-            payment_transaction=payment_tx,
-            contribution_type=c_type,
-            custom_type_description=clean_desc,
-            amount=parsed_amount,
-            currency=currency,
-            payment_mode=PaymentMode.MOBILE_MONEY,
-            entry_method=EntryMethod.AUTOMATIC,
-            reference_number=clean_ref,
-            contribution_date=payment_tx.confirmed_at.date() if payment_tx.confirmed_at else timezone.localdate(),
-            status=ContributionStatus.CONFIRMED,
-            recorded_by=actor,
-        )
-
-        AuditService.log(
-            action="AUTOMATIC_CONTRIBUTION_RECORDED",
-            entity_type="Contribution",
-            entity_id=contribution.id,
-            user=actor,
-            new_values={
-                "contribution_number": contribution.contribution_number,
-                "provider_reference": clean_ref,
-                "amount": str(parsed_amount),
-                "contribution_type": c_type.name,
-                "member_id": str(member.id) if member else None,
-                "temporary_contributor_id": str(temporary_contributor.id) if temporary_contributor else None,
-            },
-            result=AuditResult.SUCCESS,
-        )
 
         # 8. Sections 6.13, 6.20: Automatic Receipt Generation with Retries
         receipt = ReceiptRetryService.generate_receipt_with_retry(
@@ -936,8 +970,7 @@ class AutomaticPaymentService:
         receipt_number = receipt.receipt_number if receipt else ""
         secure_link = ""
         if receipt:
-            token = ReceiptService.generate_secure_access_token(receipt)
-            secure_link = ReceiptService.build_public_access_url(token)
+            secure_link = ReceiptService.build_short_access_url(receipt)
 
         thank_you_message, template = NotificationTemplateService.build_thank_you_message(
             first_name=first_name,
@@ -1110,9 +1143,17 @@ class UssdService:
                         "payment_result": None,
                     }
                 elif confirm_choice == "1":
-                    amt = Decimal(amount_str)
+                    try:
+                        amt = Decimal(amount_str)
+                        if amt <= Decimal("0.00"):
+                            raise ValueError()
+                    except Exception:
+                        return {
+                            "message": f"Invalid amount. Enter a positive amount for {c_type_name} (GHS):",
+                            "is_terminal": False,
+                            "payment_result": None,
+                        }
                     ref = f"USSD-{uuid.uuid4().hex[:10].upper()}"
-                    payment_result = None
                     if simulate_success:
                         payment_result = AutomaticPaymentService.process_payment_confirmation(
                             provider_reference=ref,
@@ -1120,6 +1161,23 @@ class UssdService:
                             amount=amt,
                             contribution_type_name=c_type_name,
                             status=PaymentStatus.SUCCESSFUL,
+                        )
+                    else:
+                        provider = get_payment_provider()
+                        init_res = provider.initiate_payment(
+                            phone=phone_number,
+                            amount=amt,
+                            description=c_type_name,
+                            reference=ref,
+                        )
+                        payment_result = AutomaticPaymentService.process_payment_confirmation(
+                            provider_reference=init_res.provider_reference,
+                            transaction_phone=phone_number,
+                            amount=amt,
+                            contribution_type_name=c_type_name,
+                            status=PaymentStatus.PENDING,
+                            provider=init_res.provider,
+                            provider_data={"ussd_session_id": session_id},
                         )
                     return {
                         "message": (
@@ -1181,9 +1239,17 @@ class UssdService:
                         "payment_result": None,
                     }
                 elif confirm_choice == "1":
-                    amt = Decimal(amount_str)
+                    try:
+                        amt = Decimal(amount_str)
+                        if amt <= Decimal("0.00"):
+                            raise ValueError()
+                    except Exception:
+                        return {
+                            "message": f"Invalid amount. Enter a positive amount for Other ({desc}) in GHS:",
+                            "is_terminal": False,
+                            "payment_result": None,
+                        }
                     ref = f"USSD-{uuid.uuid4().hex[:10].upper()}"
-                    payment_result = None
                     if simulate_success:
                         payment_result = AutomaticPaymentService.process_payment_confirmation(
                             provider_reference=ref,
@@ -1192,6 +1258,24 @@ class UssdService:
                             contribution_type_name="Other",
                             custom_type_description=desc,
                             status=PaymentStatus.SUCCESSFUL,
+                        )
+                    else:
+                        provider = get_payment_provider()
+                        init_res = provider.initiate_payment(
+                            phone=phone_number,
+                            amount=amt,
+                            description=f"Other: {desc}",
+                            reference=ref,
+                        )
+                        payment_result = AutomaticPaymentService.process_payment_confirmation(
+                            provider_reference=init_res.provider_reference,
+                            transaction_phone=phone_number,
+                            amount=amt,
+                            contribution_type_name="Other",
+                            custom_type_description=desc,
+                            status=PaymentStatus.PENDING,
+                            provider=init_res.provider,
+                            provider_data={"ussd_session_id": session_id},
                         )
                     return {
                         "message": (
@@ -1340,6 +1424,49 @@ class BulkContributionService:
         # Map id to type
         active_types_by_id = {str(t.id): t for t in active_types.values()}
 
+        # Batch-prefetch referenced members and phone variants to avoid N+1 queries
+        candidate_member_ids = set()
+        candidate_member_numbers = set()
+        candidate_phone_variants = set()
+        for r in rows_data:
+            mid = r.get("member_id", "").strip() if r.get("member_id") else ""
+            if mid:
+                try:
+                    candidate_member_ids.add(uuid.UUID(mid))
+                except (ValueError, TypeError):
+                    pass
+            mident = r.get("member_identifier", "").strip() if r.get("member_identifier") else ""
+            if mident:
+                candidate_member_numbers.add(mident.lower())
+                candidate_phone_variants.update(get_phone_lookup_variants(mident))
+            nphone = r.get("new_member_phone", "").strip() if r.get("new_member_phone") else ""
+            if nphone:
+                cleaned_np = clean_phone_number(nphone)
+                if cleaned_np:
+                    candidate_phone_variants.update(get_phone_lookup_variants(cleaned_np))
+
+        members_by_id = {}
+        if candidate_member_ids:
+            for m in Member.objects.filter(id__in=candidate_member_ids, status=MemberStatus.ACTIVE):
+                members_by_id[str(m.id)] = m
+
+        members_by_number = {}
+        if candidate_member_numbers:
+            from django.db.models.functions import Lower
+            for m in (
+                Member.objects.annotate(_mnum_lower=Lower("member_number"))
+                .filter(_mnum_lower__in=candidate_member_numbers, status=MemberStatus.ACTIVE)
+            ):
+                members_by_number[m.member_number.lower()] = m
+
+        active_phones_map = {}
+        if candidate_phone_variants:
+            for ph in MemberPhoneNumber.objects.filter(
+                phone_number__in=candidate_phone_variants,
+                is_active=True,
+            ).select_related("member"):
+                active_phones_map[ph.phone_number] = ph.member
+
         parsed_rows = []
         valid_rows = []
         error_rows = []
@@ -1353,7 +1480,7 @@ class BulkContributionService:
             row_errors = []
             status = "READY"
 
-            # 1. Resolve Member
+            # 1. Resolve Member (using bulk-prefetched maps)
             member_obj = None
             proposed_new_member = None
 
@@ -1361,17 +1488,18 @@ class BulkContributionService:
             member_ident = r.get("member_identifier", "").strip() if r.get("member_identifier") else ""
 
             if member_id:
-                member_obj = Member.objects.filter(id=member_id, status=MemberStatus.ACTIVE).first()
+                member_obj = members_by_id.get(member_id)
 
             if not member_obj and member_ident:
                 # Try by member_number
-                member_obj = Member.objects.filter(member_number__iexact=member_ident, status=MemberStatus.ACTIVE).first()
+                member_obj = members_by_number.get(member_ident.lower())
                 if not member_obj:
                     # Try by phone variants
-                    variants = get_phone_lookup_variants(member_ident)
-                    ph = MemberPhoneNumber.objects.filter(phone_number__in=variants, is_active=True).select_related("member").first()
-                    if ph:
-                        member_obj = ph.member
+                    for variant in get_phone_lookup_variants(member_ident):
+                        matched = active_phones_map.get(variant)
+                        if matched:
+                            member_obj = matched
+                            break
 
             # Check if proposing a new member in this row
             new_first = r.get("new_member_first_name", "").strip() if r.get("new_member_first_name") else ""
@@ -1387,9 +1515,10 @@ class BulkContributionService:
                             row_errors.append(f"Proposed new member phone '{new_phone}' is not a valid phone number.")
                             status = "ERROR"
                         else:
-                            # Check conflict
-                            variants = get_phone_lookup_variants(clean_ph)
-                            conflict = MemberPhoneNumber.objects.filter(phone_number__in=variants, is_active=True).exists()
+                            # Check conflict against prefetched active phone map
+                            conflict = any(
+                                v in active_phones_map for v in get_phone_lookup_variants(clean_ph)
+                            )
                             if conflict:
                                 row_errors.append(f"Proposed new member phone '{new_phone}' is already registered to another member.")
                                 status = "ERROR"
@@ -1557,83 +1686,98 @@ class BulkContributionService:
         """Parses an uploaded Excel contributions workbook and runs shared validation."""
         import openpyxl
 
+        max_bytes = getattr(settings, "EXCEL_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+        max_rows = getattr(settings, "EXCEL_MAX_ROWS", 2000)
+
         try:
-            wb = openpyxl.load_workbook(file_obj, data_only=True)
+            file_bytes = file_obj.read(max_bytes + 1)
+            if len(file_bytes) > max_bytes:
+                raise ValidationError(f"Excel file exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.")
+            file_obj.seek(0)
+            wb = openpyxl.load_workbook(file_obj, read_only=True, data_only=True)
+        except ValidationError:
+            raise
         except Exception as e:
             raise ValidationError(f"Unable to read Excel file: {str(e)}")
 
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
         try:
-            raw_headers = next(rows_iter)
-        except StopIteration:
-            raise ValidationError("The uploaded Excel file is empty.")
+            ws = wb.active
+            rows_iter = ws.iter_rows(values_only=True)
+            try:
+                raw_headers = next(rows_iter)
+            except StopIteration:
+                raise ValidationError("The uploaded Excel file is empty.")
 
-        if not raw_headers:
-            raise ValidationError("The uploaded Excel file does not contain a header row.")
+            if not raw_headers:
+                raise ValidationError("The uploaded Excel file does not contain a header row.")
 
-        col_map = {}
-        for idx, h in enumerate(raw_headers):
-            if h is None:
-                continue
-            h_clean = str(h).strip().lower().replace("*", "").strip()
-            if "member identifier" in h_clean or "member number" in h_clean or "identifier" in h_clean:
-                col_map["member_identifier"] = idx
-            elif "member name" in h_clean or "name hint" in h_clean:
-                col_map["member_name_hint"] = idx
-            elif "category" in h_clean or "type" in h_clean:
-                col_map["category"] = idx
-            elif "amount" in h_clean:
-                col_map["amount"] = idx
-            elif "currency" in h_clean:
-                col_map["currency"] = idx
-            elif "method" in h_clean or "mode" in h_clean:
-                col_map["payment_mode"] = idx
-            elif "date" in h_clean:
-                col_map["contribution_date"] = idx
-            elif "reference" in h_clean:
-                col_map["reference_number"] = idx
-            elif "other" in h_clean or "description" in h_clean:
-                col_map["custom_type_description"] = idx
-            elif "welfare coverage year" in h_clean or "coverage year" in h_clean:
-                col_map["coverage_year"] = idx
-            elif "welfare coverage month" in h_clean or "coverage month" in h_clean:
-                col_map["coverage_months"] = idx
-            elif "new member first" in h_clean:
-                col_map["new_member_first_name"] = idx
-            elif "new member last" in h_clean:
-                col_map["new_member_last_name"] = idx
+            col_map = {}
+            for idx, h in enumerate(raw_headers):
+                if h is None:
+                    continue
+                h_clean = str(h).strip().lower().replace("*", "").strip()
+                if "member identifier" in h_clean or "member number" in h_clean or "identifier" in h_clean:
+                    col_map["member_identifier"] = idx
+                elif "member name" in h_clean or "name hint" in h_clean:
+                    col_map["member_name_hint"] = idx
+                elif "category" in h_clean or "type" in h_clean:
+                    col_map["category"] = idx
+                elif "amount" in h_clean:
+                    col_map["amount"] = idx
+                elif "currency" in h_clean:
+                    col_map["currency"] = idx
+                elif "method" in h_clean or "mode" in h_clean:
+                    col_map["payment_mode"] = idx
+                elif "date" in h_clean:
+                    col_map["contribution_date"] = idx
+                elif "reference" in h_clean:
+                    col_map["reference_number"] = idx
+                elif "other" in h_clean or "description" in h_clean:
+                    col_map["custom_type_description"] = idx
+                elif "welfare coverage year" in h_clean or "coverage year" in h_clean:
+                    col_map["coverage_year"] = idx
+                elif "welfare coverage month" in h_clean or "coverage month" in h_clean:
+                    col_map["coverage_months"] = idx
+                elif "new member first" in h_clean:
+                    col_map["new_member_first_name"] = idx
+                elif "new member last" in h_clean:
+                    col_map["new_member_last_name"] = idx
 
-        extracted_rows = []
-        for r_vals in rows_iter:
-            if not r_vals or all(v is None or str(v).strip() == "" for v in r_vals):
-                continue
+            extracted_rows = []
+            for r_vals in rows_iter:
+                if not r_vals or all(v is None or str(v).strip() == "" for v in r_vals):
+                    continue
 
-            def get_c(key):
-                idx = col_map.get(key)
-                if idx is not None and idx < len(r_vals):
-                    v = r_vals[idx]
-                    if v is not None:
-                        s = str(v).strip()
-                        if s.startswith("="):
-                            s = s[1:].strip()
-                        return s
-                return ""
+                if len(extracted_rows) >= max_rows:
+                    raise ValidationError(f"Excel file exceeds maximum allowed limit of {max_rows} rows per upload.")
 
-            extracted_rows.append({
-                "member_identifier": get_c("member_identifier"),
-                "category": get_c("category"),
-                "amount": get_c("amount"),
-                "currency": get_c("currency") or "GHS",
-                "payment_mode": get_c("payment_mode") or "Cash",
-                "contribution_date": get_c("contribution_date"),
-                "reference_number": get_c("reference_number"),
-                "custom_type_description": get_c("custom_type_description"),
-                "coverage_year": get_c("coverage_year"),
-                "coverage_months": get_c("coverage_months"),
-                "new_member_first_name": get_c("new_member_first_name"),
-                "new_member_last_name": get_c("new_member_last_name"),
-            })
+                def get_c(key):
+                    idx = col_map.get(key)
+                    if idx is not None and idx < len(r_vals):
+                        v = r_vals[idx]
+                        if v is not None:
+                            s = str(v).strip()
+                            if s.startswith("="):
+                                s = s[1:].strip()
+                            return s
+                    return ""
+
+                extracted_rows.append({
+                    "member_identifier": get_c("member_identifier"),
+                    "category": get_c("category"),
+                    "amount": get_c("amount"),
+                    "currency": get_c("currency") or "GHS",
+                    "payment_mode": get_c("payment_mode") or "Cash",
+                    "contribution_date": get_c("contribution_date"),
+                    "reference_number": get_c("reference_number"),
+                    "custom_type_description": get_c("custom_type_description"),
+                    "coverage_year": get_c("coverage_year"),
+                    "coverage_months": get_c("coverage_months"),
+                    "new_member_first_name": get_c("new_member_first_name"),
+                    "new_member_last_name": get_c("new_member_last_name"),
+                })
+        finally:
+            wb.close()
 
         return cls.parse_and_validate_rows(extracted_rows, actor=actor)
 
@@ -1648,7 +1792,9 @@ class BulkContributionService:
 
         token = uuid.uuid4().hex
         valid_rows = preview_data.get("valid_rows", [])
-        total_amt = preview_data.get("valid_total_amount", Decimal("0.00"))
+        total_amt = preview_data.get("total_amount")
+        if total_amt is None:
+            total_amt = preview_data.get("valid_total_amount", Decimal("0.00"))
 
         batch = ContributionBatch.objects.create(
             submission_token=token,

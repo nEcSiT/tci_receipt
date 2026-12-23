@@ -1,23 +1,175 @@
 {% extends 'base.html' %}
-{% block title %}Requisitions{% endblock %}
+{% block title %}Requisitions — TCI Higher Life Center{% endblock %}
 {% block page_title %}Requisitions{% endblock %}
-{% block extra_head %}<style>.requisition-filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:end;margin:1rem 0}.requisition-filters label{display:flex;flex-direction:column;gap:.25rem}</style>{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo; <strong>Requisitions</strong>
+{% endblock %}
+{% block extra_head %}
+<style>
+  .requisition-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+    margin-bottom: 20px;
+    background: var(--surface);
+    padding: 16px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border);
+  }
+  .requisition-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .requisition-filters .form-control {
+    height: 38px;
+    padding: 6px 10px;
+    font-size: 13px;
+    min-width: 150px;
+  }
+</style>
+{% endblock %}
+
 {% block content %}
-<h1>Requisitions</h1>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<form method="get" class="requisition-filters">
-<label>Search <input name="q" value="{{ request.GET.q }}" placeholder="Reference, purpose or ministry"></label>
-<label>Status <select name="status"><option value="">All</option>{% for value,label in statuses %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-<label>Work <select name="work"><option value="">All</option><option value="mine" {% if request.GET.work == 'mine' %}selected{% endif %}>My work</option><option value="unassigned" {% if request.GET.work == 'unassigned' %}selected{% endif %}>Unassigned</option></select></label>
-<label>Submitted from <input type="date" name="from" value="{{ request.GET.from }}"></label>
-<label>To <input type="date" name="to" value="{{ request.GET.to }}"></label><button class="btn btn-primary">Filter</button></form>
-<div style="overflow-x:auto"><table class="table"><thead><tr><th>Reference</th><th>Purpose / organization</th><th>Requested</th><th>Needed</th><th>Submitted</th><th>Status</th><th>Handler</th></tr></thead><tbody>
-{% for item in page %}{% with assignment=item.current_assignment %}<tr>
-<td>{% if not assignment or assignment.assigned_to_id == user.id %}<a href="{% url 'requisitions:detail' item.id %}">{{ item.requisition_number }}</a>{% else %}{{ item.requisition_number }} (locked){% endif %}</td>
-<td>{{ item.purpose }}<br>{{ item.ministry|default:'' }} {{ item.team|default:'' }} {{ item.department|default:'' }} {{ item.group_name|default:'' }}</td>
-<td>GHS {{ item.amount_requested }}</td><td>{{ item.date_funds_needed|default:'—' }}</td><td>{{ item.submitted_at|default:'—' }}</td><td>{{ item.get_status_display }}</td><td>{{ assignment.assigned_to.full_name|default:'Unassigned' }}</td>
-</tr>{% endwith %}{% empty %}<tr><td colspan="7">No matching requisitions.</td></tr>{% endfor %}</tbody></table></div>
-<p>Page {{ page.number }} of {{ page.paginator.num_pages }}</p>
-{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
-{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;">
+  <div>
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">Requisitions</h1>
+    <p style="font-size: 14px; color: var(--text-secondary);">Review submitted fund requests, handler assignments, approvals, and disbursements.</p>
+  </div>
+  {% if is_system_administrator or has_admin_permission %}
+  <form method="post" style="display: flex; align-items: flex-end; gap: 8px; background: var(--surface); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);">
+    {% csrf_token %}
+    <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 0;">
+      Ordinary Threshold (GHS)
+      <input class="form-control" type="number" step="0.01" min="0.00" name="ordinary_amount_threshold" value="{{ ordinary_threshold|floatformat:2 }}" style="height: 34px; width: 130px; font-size: 13px;">
+    </label>
+    <button type="submit" class="btn btn-outline btn-sm" style="height: 34px;">Save Threshold</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if error %}
+<div class="alert alert-danger" role="alert">{{ error }}</div>
+{% endif %}
+
+<div class="card">
+  <form method="get" class="requisition-filters">
+    <label>
+      Search
+      <input class="form-control" name="q" value="{{ request.GET.q }}" placeholder="Reference, purpose or ministry" style="min-width: 220px;">
+    </label>
+    <label>
+      Status
+      <select class="form-control" name="status">
+        <option value="">All</option>
+        {% for value,label in statuses %}
+        <option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      Work
+      <select class="form-control" name="work">
+        <option value="">All</option>
+        <option value="mine" {% if request.GET.work == 'mine' %}selected{% endif %}>My work</option>
+        <option value="unassigned" {% if request.GET.work == 'unassigned' %}selected{% endif %}>Unassigned</option>
+      </select>
+    </label>
+    <label>
+      Submitted from
+      <input class="form-control" type="date" name="from" value="{{ request.GET.from }}">
+    </label>
+    <label>
+      To
+      <input class="form-control" type="date" name="to" value="{{ request.GET.to }}">
+    </label>
+    <button class="btn btn-primary btn-sm" type="submit">Filter</button>
+    {% if request.GET.q or request.GET.status or request.GET.work or request.GET.from or request.GET.to %}
+    <a class="btn btn-outline btn-sm" href="{% url 'requisitions:queue' %}">Reset</a>
+    {% endif %}
+  </form>
+
+  <div class="table-responsive">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Requestor</th>
+          <th>Reference</th>
+          <th>Purpose / organization</th>
+          <th class="num-col">Requested</th>
+          <th>Needed</th>
+          <th>Submitted</th>
+          <th>Status</th>
+          <th>Handler</th>
+          <th style="text-align: right;">Link</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in page %}
+        {% with assignment=item.current_assignment %}
+        <tr>
+          <td style="font-weight: 600;">{{ item.requester_name|default:'—' }}</td>
+          <td style="font-family: monospace; font-weight: 600;">
+            {% if not assignment or assignment.assigned_to_id == user.id or is_system_administrator or has_admin_permission %}
+            <a href="{% url 'requisitions:detail' item.id %}">{{ item.requisition_number }}</a>
+            {% if assignment and assignment.assigned_to_id != user.id %}
+            <span class="badge badge-neutral">Locked</span>
+            {% endif %}
+            {% else %}
+            {{ item.requisition_number }} <span class="badge badge-neutral">Locked</span>
+            {% endif %}
+          </td>
+          <td>
+            <strong>{{ item.purpose }}</strong>
+            {% if item.ministry or item.team or item.department or item.group_name %}
+            <div style="font-size: 12px; color: var(--text-muted);">{{ item.ministry|default:'' }} {{ item.team|default:'' }} {{ item.department|default:'' }} {{ item.group_name|default:'' }}</div>
+            {% endif %}
+          </td>
+          <td class="num-col" style="font-weight: 600;">GHS {{ item.amount_requested }}</td>
+          <td style="white-space: nowrap;">{{ item.date_funds_needed|date:"d M Y"|default:'—' }}</td>
+          <td style="white-space: nowrap; font-size: 13px; color: var(--text-secondary);">{{ item.submitted_at|date:"d M Y"|default:'—' }}</td>
+          <td>
+            {% if item.status == 'COMPLETED' or item.status == 'DISBURSED' or item.status == 'APPROVED' %}
+              <span class="badge badge-success">{{ item.get_status_display }}</span>
+            {% elif item.status == 'REJECTED' %}
+              <span class="badge badge-error">{{ item.get_status_display }}</span>
+            {% elif item.status == 'UNDER_REVIEW' or item.status == 'PENDING_DISBURSEMENT' or item.status == 'EVIDENCE_SUBMITTED' or item.status == 'UNDER_VERIFICATION' %}
+              <span class="badge badge-info">{{ item.get_status_display }}</span>
+            {% else %}
+              <span class="badge badge-warning">{{ item.get_status_display }}</span>
+            {% endif %}
+          </td>
+          <td>{{ assignment.assigned_to.full_name|default:'Unassigned' }}</td>
+          <td style="text-align: right; white-space: nowrap;">
+            {% if item.share_url %}
+            <button type="button" class="btn btn-outline btn-sm copy-share-link-btn" data-copy-url="{{ item.share_url }}" title="Copy short requestor link">
+              Copy Link
+            </button>
+            {% else %}
+            <span style="font-size: 12px; color: var(--text-muted);">&mdash;</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endwith %}
+        {% empty %}
+        <tr>
+          <td colspan="9" style="text-align: center; padding: 32px; color: var(--text-muted);">No matching requisitions.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 16px; font-size: 13px; color: var(--text-secondary);">
+    <div>Page {{ page.number }} of {{ page.paginator.num_pages }}</div>
+    <div style="display: flex; gap: 8px;">
+      {% if page.has_previous %}<a class="btn btn-outline btn-sm" href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+      {% if page.has_next %}<a class="btn btn-outline btn-sm" href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+    </div>
+  </div>
+</div>
 {% endblock %}

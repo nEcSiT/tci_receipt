@@ -7,7 +7,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Sum, Q
+from django.db.models import Sum, Q, Count
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
@@ -89,14 +89,17 @@ class ContributionListView(View):
         page_number = request.GET.get("page", 1)
         page_obj = paginator.get_page(page_number)
 
-        # Operational KPI metrics
-        total_count = Contribution.objects.count()
-        total_amount = (
-            Contribution.objects.filter(status=ContributionStatus.CONFIRMED).aggregate(Sum("amount"))["amount__sum"]
-            or Decimal("0.00")
+        # Operational KPI metrics (single conditional aggregate query)
+        kpi = Contribution.objects.aggregate(
+            total_count=Count("id"),
+            total_amount=Sum("amount", filter=Q(status=ContributionStatus.CONFIRMED)),
+            manual_count=Count("id", filter=Q(entry_method=EntryMethod.MANUAL)),
+            automatic_count=Count("id", filter=Q(entry_method=EntryMethod.AUTOMATIC)),
         )
-        manual_count = Contribution.objects.filter(entry_method=EntryMethod.MANUAL).count()
-        automatic_count = Contribution.objects.filter(entry_method=EntryMethod.AUTOMATIC).count()
+        total_count = kpi["total_count"] or 0
+        total_amount = kpi["total_amount"] or Decimal("0.00")
+        manual_count = kpi["manual_count"] or 0
+        automatic_count = kpi["automatic_count"] or 0
 
         contribution_types = ContributionType.objects.filter(is_active=True)
 
@@ -305,7 +308,10 @@ class MemberSearchApiView(View):
 
         results = []
         for m in members:
-            primary_phone = m.phone_numbers.filter(is_primary=True, is_active=True).first()
+            primary_phone = next(
+                (p for p in m.phone_numbers.all() if p.is_primary and p.is_active),
+                None,
+            )
             results.append(
                 {
                     "id": str(m.id),
@@ -388,11 +394,12 @@ class UssdGatewayView(View):
         phone = request.GET.get("phoneNumber") or request.POST.get("phoneNumber") or "0240000001"
         text = request.GET.get("text") if "text" in request.GET else request.POST.get("text", "")
 
+        simulate_success = bool(settings.DEBUG and getattr(settings, "USSD_SIMULATE_SUCCESS", False))
         result = UssdService.handle_request(
             session_id=session_id,
             phone_number=phone,
             text=text,
-            simulate_success=True,
+            simulate_success=simulate_success,
         )
 
         prefix = "END " if result["is_terminal"] else "CON "
@@ -543,6 +550,11 @@ class BulkContributionUploadView(View):
             messages.error(request, "Please upload a valid Microsoft Excel file (.xlsx format).")
             return redirect("contributions:bulk_upload")
 
+        max_bytes = getattr(settings, "EXCEL_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+        if getattr(uploaded_file, "size", 0) > max_bytes:
+            messages.error(request, f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.")
+            return redirect("contributions:bulk_upload")
+
         try:
             preview_data = BulkContributionService.parse_excel(uploaded_file, actor=request.user)
         except ValidationError as e:
@@ -683,6 +695,20 @@ class WelfareOverviewView(View):
         query = request.GET.get("q", "").strip()
         date_from = request.GET.get("date_from", "").strip()
         date_to = request.GET.get("date_to", "").strip()
+        filter_error = None
+        parsed_date_from = None
+        parsed_date_to = None
+
+        if date_from:
+            try:
+                parsed_date_from = datetime.date.fromisoformat(date_from)
+            except ValueError:
+                filter_error = "Invalid 'date_from' filter. Please use YYYY-MM-DD format."
+        if date_to and not filter_error:
+            try:
+                parsed_date_to = datetime.date.fromisoformat(date_to)
+            except ValueError:
+                filter_error = "Invalid 'date_to' filter. Please use YYYY-MM-DD format."
 
         # Query contributions
         qs = Contribution.objects.filter(contribution_type=welfare_type)
@@ -702,10 +728,10 @@ class WelfareOverviewView(View):
                     search_q |= Q(member__phone_numbers__phone_number__icontains=variant)
             qs = qs.filter(search_q)
 
-        if date_from:
-            qs = qs.filter(contribution_date__gte=date_from)
-        if date_to:
-            qs = qs.filter(contribution_date__lte=date_to)
+        if parsed_date_from:
+            qs = qs.filter(contribution_date__gte=parsed_date_from)
+        if parsed_date_to:
+            qs = qs.filter(contribution_date__lte=parsed_date_to)
 
         if selected_month:
             qs = qs.filter(
@@ -729,32 +755,44 @@ class WelfareOverviewView(View):
         page_number = request.GET.get("page")
         page_obj = paginator.get_page(page_number)
 
-        # Summary Metrics:
-        # PRD rule: Actual positive amount received counted strictly ONCE (never multiplied by covered months)
-        total_welfare_amount = sum((c.amount for c in contributions), Decimal("0.00"))
-        transactions_count = contributions.count()
-        unique_members_count = contributions.values("member").distinct().count()
+        # Summary Metrics computed in SQL (actual positive amount counted strictly ONCE)
+        distinct_qs = qs.distinct()
+        summary = distinct_qs.aggregate(
+            total_welfare_amount=Sum("amount"),
+            transactions_count=Count("id", distinct=True),
+            unique_members_count=Count("member", distinct=True),
+        )
+        total_welfare_amount = summary["total_welfare_amount"] or Decimal("0.00")
+        transactions_count = summary["transactions_count"] or 0
+        unique_members_count = summary["unique_members_count"] or 0
 
         # Total coverage months count across selected contributions
         covered_slots_count = WelfareCoverage.objects.filter(
-            contribution__in=contributions,
+            contribution_id__in=distinct_qs.values("id"),
             year=selected_year,
         ).count()
 
-        # Monthly Coverage Map by contributing member: {member_id: set([months])}
-        member_coverage = {}
+        # Monthly Coverage Map built only for members on the current page (bounded O(page_size))
+        page_member_ids = [c.member_id for c in page_obj.object_list if c.member_id]
+        member_coverage: dict = {}
         contributing_members = []
-        for c in contributions:
-            if c.member and c.member.id not in member_coverage:
-                member_coverage[c.member.id] = set()
+        seen_member_ids = set()
+        for c in page_obj.object_list:
+            if c.member and c.member_id not in seen_member_ids:
+                seen_member_ids.add(c.member_id)
+                member_coverage[c.member_id] = set()
                 contributing_members.append(c.member)
-            if c.member:
-                for cov in c.welfare_coverages.all():
-                    if cov.year == selected_year:
-                        member_coverage[c.member.id].add(cov.month)
+
+        if page_member_ids:
+            for member_id, month_num in WelfareCoverage.objects.filter(
+                contribution_id__in=distinct_qs.values("id"),
+                contribution__member_id__in=seen_member_ids,
+                year=selected_year,
+            ).values_list("contribution__member_id", "month").distinct():
+                member_coverage.setdefault(member_id, set()).add(month_num)
 
         member_coverage_rows = []
-        for m in contributing_members[:50]:
+        for m in contributing_members:
             months_set = member_coverage.get(m.id, set())
             member_coverage_rows.append({
                 "member": m,
@@ -770,6 +808,9 @@ class WelfareOverviewView(View):
 
         # Year options: current year - 3 to current year + 2
         years_list = list(range(current_year - 3, current_year + 3))
+
+        if filter_error:
+            messages.error(request, filter_error)
 
         return render(
             request,
@@ -789,6 +830,8 @@ class WelfareOverviewView(View):
                 "date_to": date_to,
                 "month_names": month_names,
                 "years_list": years_list,
+                "filter_error": filter_error,
             },
+            status=400 if filter_error else 200,
         )
 

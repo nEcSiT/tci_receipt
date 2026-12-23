@@ -6,8 +6,13 @@ from django.views.generic.base import RedirectView
 from apps.accounts import views as account_views
 from apps.contributions import views as contrib_views
 from apps.receipts import views as receipt_views
+from apps.requisitions import views as requisition_views
 
 urlpatterns = [
+    path("r/<str:code>/", requisition_views.short_requester, name="requisition_short_link"),
+    path("r/<str:code>/f/<uuid:file_id>/", requisition_views.short_attachment, name="requisition_short_attachment"),
+    path("r/<str:code>/p/<uuid:file_id>/", requisition_views.short_evidence, name="requisition_short_evidence"),
+    path("rc/<str:code>/", receipt_views.ReceiptShortAccessView.as_view(), name="receipt_short_access"),
     path("requisitions/", include("apps.requisitions.urls")),
     path("reports/", include("apps.reports.urls")),
     path("notifications/", include("apps.notifications.urls")),
@@ -54,5 +59,7 @@ urlpatterns = [
 
 if settings.DEBUG:
     urlpatterns += staticfiles_urlpatterns()
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+handler403 = "apps.core.views.permission_denied_view"
+handler404 = "apps.core.views.page_not_found_view"
 

@@ -79,6 +79,30 @@ class User(AbstractBaseUser, UUIDBaseModel):
         """Checks if this user is the single System Administrator."""
         return self.user_roles.filter(role__name=Role.SYSTEM_ADMINISTRATOR, role__is_active=True).exists()
 
+    @property
+    def has_admin_permission(self) -> bool:
+        """Checks if this active user is System Administrator or holds the 'admin' permission."""
+        if not self.is_active:
+            return False
+        if self.is_system_administrator:
+            return True
+        return RolePermission.objects.filter(
+            role__user_roles__user=self,
+            role__is_active=True,
+            permission__code="admin",
+        ).exists()
+
+    @classmethod
+    def admin_users(cls):
+        """Returns active users who hold the System Administrator role or 'admin' permission."""
+        return cls.objects.filter(
+            is_active=True,
+            user_roles__role__is_active=True,
+        ).filter(
+            models.Q(user_roles__role__name=Role.SYSTEM_ADMINISTRATOR)
+            | models.Q(user_roles__role__role_permissions__permission__code="admin")
+        ).distinct()
+
     def has_permission(self, permission_code: str) -> bool:
         """Checks if this active user has been granted the given permission code through active roles."""
         if not self.is_active:
@@ -89,7 +113,7 @@ class User(AbstractBaseUser, UUIDBaseModel):
         return RolePermission.objects.filter(
             role__user_roles__user=self,
             role__is_active=True,
-            permission__code=permission_code
+            permission__code__in=[permission_code, "admin"],
         ).exists()
 
     def get_all_permission_codes(self) -> set[str]:
@@ -97,10 +121,13 @@ class User(AbstractBaseUser, UUIDBaseModel):
             return set()
         if self.is_system_administrator:
             return set(Permission.objects.values_list("code", flat=True))
-        return set(RolePermission.objects.filter(
+        codes = set(RolePermission.objects.filter(
             role__user_roles__user=self,
             role__is_active=True
         ).values_list("permission__code", flat=True))
+        if "admin" in codes:
+            return set(Permission.objects.values_list("code", flat=True))
+        return codes
 
 
 class Role(UUIDBaseModel):

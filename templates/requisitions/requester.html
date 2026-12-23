@@ -1,26 +1,400 @@
 {% extends 'requisitions/public_base.html' %}
+
 {% block content %}
-<h3>{{ requisition.requisition_number }}</h3>
-<p>Status: <strong>{{ requisition.get_status_display }}</strong></p>
-<p>Save this private link to return to this request. It expires {{ access_days }} days after creation. If lost or expired, contact the church; a name or phone number alone cannot restore access.</p>
-<p class="resume-link"><a href="{{ resume_url }}">Your private resume link — bookmark or copy this link</a></p>
-{% if error %}<div role="alert">{% for message in error %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
-{% if is_draft %}
-<p>You may save an incomplete draft. To submit, provide your name, phone, purpose, detailed description and a positive requested amount.</p>
-<form method="post">{% csrf_token %}{{ form.as_p }}
-<div class="actions"><button class="btn btn-outline" name="action" value="save">Save draft</button>
-<button class="btn btn-primary" name="action" value="submit">Submit request</button></div></form>
+{% if messages %}
+  {% for message in messages %}
+  <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom: 18px;">
+    <span>{{ message }}</span>
+  </div>
+  {% endfor %}
+{% endif %}
+
+{% if is_evidence_mode %}
+<!-- Approved / Proof of Payment Submission Only -->
+<div class="req-section-card" style="padding: 20px 24px;">
+  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div>
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+        Requisition Reference
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px;">
+        <h2 style="font-size: 22px; font-weight: 700; color: var(--brand-navy); margin: 0; font-family: monospace;">
+          {{ requisition.requisition_number }}
+        </h2>
+        {% if requisition.status == 'COMPLETED' or requisition.status == 'DISBURSED' or requisition.status == 'APPROVED' or requisition.status == 'PENDING_DISBURSEMENT' %}
+          <span class="badge badge-success">{{ requisition.get_status_display }}</span>
+        {% else %}
+          <span class="badge badge-info">{{ requisition.get_status_display }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div style="text-align: right;">
+      {% if requisition.approved_amount %}
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Approved Amount</div>
+      <div style="font-size: 18px; font-weight: 700; color: var(--brand-navy);">GHS {{ requisition.approved_amount|floatformat:2 }}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if error %}
+<div class="alert alert-danger" role="alert" style="margin-bottom: 20px;">
+  <div>
+    <strong>Please fix the following before continuing:</strong>
+    <ul style="margin: 6px 0 0 18px; font-size: 13.5px;">
+      {% for message in error %}
+        <li>{{ message }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
+<div class="req-section-card">
+  <div class="req-section-head" style="justify-content: space-between;">
+    <div>
+      <h3 class="req-section-title">Receipt / Proof of Payment Submission</h3>
+      <p style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0 0;">
+        {% if can_upload_evidence %}
+          Upload receipts or proof of expenditure for this approved requisition.
+        {% else %}
+          This requisition is completed. Uploaded receipt and proof files are shown below.
+        {% endif %}
+      </p>
+    </div>
+    <span class="badge badge-neutral">{{ evidence_items|length }} / {{ max_file_count }} files</span>
+  </div>
+
+  {% if evidence_items %}
+  <ul style="list-style: none; padding: 0; margin: 0 0 18px 0; display: flex; flex-direction: column; gap: 8px;">
+    {% for ev in evidence_items %}
+    <li style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
+      <div>
+        <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">{{ ev.file_name }}</span>
+        <span class="badge badge-info" style="margin-left: 6px;">{{ ev.status_display }}</span>
+        <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Uploaded {{ ev.created_at|date:"d M Y, h:i A" }}</div>
+      </div>
+      <a class="btn btn-outline btn-sm" href="{{ ev.download_url }}">Download</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p style="font-size: 14px; color: var(--text-muted); margin-bottom: {% if can_upload_evidence %}16px{% else %}0{% endif %};">
+    No receipt or proof of payment uploaded yet.
+  </p>
+  {% endif %}
+
+  {% if can_upload_evidence %}
+  <form method="post" enctype="multipart/form-data" style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 18px;">
+    {% csrf_token %}
+    <label class="form-label" for="evidence_files" style="margin-bottom: 6px;">Upload Receipt / Proof of Payment <span style="color: var(--error);">*</span></label>
+    <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px 0;">
+      Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Maximum {{ max_file_mb_display|default:max_file_bytes }} per file and {{ max_file_count }} files total.
+    </p>
+    <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+      <input id="evidence_files" type="file" name="evidence_files" multiple required accept=".pdf,application/pdf,.jpg,.jpeg,image/jpeg,.png,image/png,.txt,text/plain" style="flex: 1; min-width: 220px; font-size: 13.5px;">
+      <button class="btn btn-primary btn-sm" name="action" value="upload_evidence" type="submit">Submit Receipt / Proof</button>
+    </div>
+  </form>
+  {% endif %}
+</div>
+
 {% else %}
-<p>Your request has been submitted. Keep reference <strong>{{ requisition.requisition_number }}</strong> for tracking.</p>
-<p>{{ requisition.purpose }}</p><p>Requested amount: GHS {{ requisition.amount_requested }}</p>
-<p>Submitted requests cannot be edited here.</p>
+<!-- Top Status & Private Resume Link Banner -->
+<div class="req-section-card" style="padding: 20px 24px;">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
+    <div>
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">
+        Requisition Reference
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px;">
+        <h2 style="font-size: 22px; font-weight: 700; color: var(--brand-navy); margin: 0; font-family: monospace;">
+          {{ requisition.requisition_number }}
+        </h2>
+        {% if is_draft %}
+          <span class="badge badge-warning">{{ requisition.get_status_display }} (Private)</span>
+        {% elif requisition.status == 'REJECTED' %}
+          <span class="badge badge-error">{{ requisition.get_status_display }}</span>
+        {% else %}
+          <span class="badge badge-info">{{ requisition.get_status_display }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <button type="button" class="btn btn-outline btn-sm" id="copyResumeBtn" data-copy-url="{{ resume_url }}" onclick="copyResumeUrl(this)">
+        Copy Link
+      </button>
+    </div>
+  </div>
+  <div style="font-size: 12.5px; color: var(--text-secondary);">
+    Click <strong>Copy Link</strong> to save your private link so you can return later. Do not share it publicly.
+  </div>
+</div>
+
+{% if error %}
+<div class="alert alert-danger" role="alert" style="margin-bottom: 20px;">
+  <div>
+    <strong>Please fix the following before continuing:</strong>
+    <ul style="margin: 6px 0 0 18px; font-size: 13.5px;">
+      {% for field in form %}
+        {% for err in field.errors %}
+          <li><strong>{{ field.label }}:</strong> {{ err }}</li>
+        {% endfor %}
+      {% endfor %}
+      {% for err in form.non_field_errors %}
+        <li>{{ err }}</li>
+      {% endfor %}
+      {% if not form.errors %}
+        {% for message in error %}
+          <li>{{ message }}</li>
+        {% endfor %}
+      {% endif %}
+    </ul>
+  </div>
+</div>
 {% endif %}
-<h3>Supporting documents</h3>
-<ul>{% for file in attachments %}<li><a href="{% url 'requisitions:attachment' token file.id %}">{{ file.file_name }}</a></li>{% empty %}<li>No documents uploaded.</li>{% endfor %}</ul>
+
 {% if is_draft %}
-<p>Optional: PDF, JPG/JPEG, PNG or TXT. Maximum {{ max_file_bytes }} bytes per file and {{ max_file_count }} files per request. Save form changes before uploading documents.</p>
-<form method="post" enctype="multipart/form-data">{% csrf_token %}
-<label for="documents">Supporting documents</label><input id="documents" type="file" name="documents" multiple required accept=".pdf,.jpg,.jpeg,.png,.txt">
-<button class="btn btn-outline" name="action" value="upload">Upload documents</button></form>
+<form method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+
+  <!-- Section 1: Requester & Ministry -->
+  <div class="req-section-card">
+    <div class="req-section-head">
+      <span class="req-step-num">1</span>
+      <div>
+        <h3 class="req-section-title">Requester &amp; Ministry Information</h3>
+      </div>
+    </div>
+
+    <div class="req-form-grid">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.requester_name.id_for_label }}">
+          {{ form.requester_name.label }} <span style="color: var(--error);">*</span>
+        </label>
+        {{ form.requester_name }}
+        {% for err in form.requester_name.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.requester_phone.id_for_label }}">
+          {{ form.requester_phone.label }} <span style="color: var(--error);">*</span>
+        </label>
+        {{ form.requester_phone }}
+        {% for err in form.requester_phone.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.ministry.id_for_label }}">{{ form.ministry.label }}</label>
+        {{ form.ministry }}
+        {% for err in form.ministry.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.department.id_for_label }}">{{ form.department.label }}</label>
+        {{ form.department }}
+        {% for err in form.department.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.team.id_for_label }}">{{ form.team.label }}</label>
+        {{ form.team }}
+        {% for err in form.team.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.group_name.id_for_label }}">{{ form.group_name.label }}</label>
+        {{ form.group_name }}
+        {% for err in form.group_name.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 2: Request & Amount -->
+  <div class="req-section-card">
+    <div class="req-section-head">
+      <span class="req-step-num">2</span>
+      <div>
+        <h3 class="req-section-title">Request &amp; Financial Details</h3>
+      </div>
+    </div>
+
+    <div class="req-form-grid">
+      <div class="form-group req-form-full">
+        <label class="form-label" for="{{ form.purpose.id_for_label }}">
+          {{ form.purpose.label }} <span style="color: var(--error);">*</span>
+        </label>
+        {{ form.purpose }}
+        {% for err in form.purpose.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.amount_requested.id_for_label }}">
+          {{ form.amount_requested.label }} <span style="color: var(--error);">*</span>
+        </label>
+        {{ form.amount_requested }}
+        {% for err in form.amount_requested.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="{{ form.date_funds_needed.id_for_label }}">
+          {{ form.date_funds_needed.label }}
+        </label>
+        {{ form.date_funds_needed }}
+        {% for err in form.date_funds_needed.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group req-form-full" style="margin-bottom: 0;">
+        <label class="form-label" for="{{ form.description.id_for_label }}">
+          {{ form.description.label }} <span style="color: var(--error);">*</span>
+        </label>
+        {{ form.description }}
+        {% for err in form.description.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 3: Disbursement Preferences -->
+  <div class="req-section-card">
+    <div class="req-section-head">
+      <span class="req-step-num">3</span>
+      <div>
+        <h3 class="req-section-title">Disbursement Preferences &amp; Notes</h3>
+      </div>
+    </div>
+
+    <div class="req-form-grid">
+      <div class="form-group">
+        <label class="form-label" for="{{ form.preferred_disbursement_method.id_for_label }}">
+          {{ form.preferred_disbursement_method.label }}
+        </label>
+        {{ form.preferred_disbursement_method }}
+        {% for err in form.preferred_disbursement_method.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group req-form-full">
+        <label class="form-label" for="{{ form.preferred_disbursement_details.id_for_label }}">
+          {{ form.preferred_disbursement_details.label }}
+        </label>
+        {{ form.preferred_disbursement_details }}
+        {% for err in form.preferred_disbursement_details.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+
+      <div class="form-group req-form-full" style="margin-bottom: 0;">
+        <label class="form-label" for="{{ form.remarks.id_for_label }}">
+          {{ form.remarks.label }}
+        </label>
+        {{ form.remarks }}
+        {% for err in form.remarks.errors %}<div class="form-error">{{ err }}</div>{% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 4: Supporting Documents (Part of the Form before Submit) -->
+  <div class="req-section-card">
+    <div class="req-section-head" style="justify-content: space-between;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <span class="req-step-num">4</span>
+        <div>
+          <h3 class="req-section-title">Supporting Documents (Invoice / Quote)</h3>
+        </div>
+      </div>
+      <span class="badge badge-neutral">{{ attachments|length }} / {{ max_file_count }} files</span>
+    </div>
+
+    {% if attachments %}
+    <ul style="list-style: none; padding: 0; margin: 0 0 18px 0; display: flex; flex-direction: column; gap: 8px;">
+      {% for file in attachments %}
+      <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
+        <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">{{ file.file_name }}</span>
+        <a class="btn btn-outline btn-sm" href="{{ file.download_url }}">Download</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <div style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 16px;">
+      <label class="form-label" for="documents" style="margin-bottom: 6px;">Attach Invoice, Quote, or Supporting Document (Optional)</label>
+      <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px 0;">
+        Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Maximum {{ max_file_mb_display|default:max_file_bytes }} per file and {{ max_file_count }} files total. Selected files will be uploaded when you save or submit.
+      </p>
+      <input id="documents" type="file" name="documents" multiple accept=".pdf,application/pdf,.jpg,.jpeg,image/jpeg,.png,image/png,.txt,text/plain" style="width: 100%; font-size: 13.5px;">
+    </div>
+
+    <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--surface-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+      <div style="font-size: 13px; color: var(--text-secondary);">
+        <strong>Save Draft</strong> keeps your request private. Click <strong>Submit Request</strong> to send it to the finance team.
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button class="btn btn-outline" name="action" value="save" type="submit">Save Draft</button>
+        <button class="btn btn-primary" name="action" value="submit" type="submit">Submit Request</button>
+      </div>
+    </div>
+  </div>
+</form>
+
+{% else %}
+<!-- Submitted Confirmation State -->
+<div class="req-section-card">
+  <div class="alert alert-success" style="margin-bottom: 20px;">
+    <div>
+      <strong>Thank you for submitting your requisition.</strong>
+      <div style="font-size: 13.5px; margin-top: 4px;">
+        Keep reference <strong>{{ requisition.requisition_number }}</strong> for tracking. We will reach out to you via SMS once funds are approved and disbursed with the link to submit your receipt or proof of payment after the funds have been used for their intended purpose. You can also use <strong>Copy Link</strong> above as a fallback.
+      </div>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Purpose</div>
+      <div style="font-size: 15px; font-weight: 700; color: var(--brand-navy); margin-top: 4px;">{{ requisition.purpose }}</div>
+    </div>
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Requested Amount</div>
+      <div style="font-size: 18px; font-weight: 700; color: var(--brand-navy); margin-top: 4px;">GHS {{ requisition.amount_requested|floatformat:2 }}</div>
+    </div>
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">Current Status</div>
+      <div style="font-size: 15px; font-weight: 700; color: var(--brand-navy); margin-top: 4px;">{{ requisition.get_status_display }}</div>
+    </div>
+  </div>
+</div>
 {% endif %}
+{% endif %}
+
+<script>
+  function copyResumeUrl(btn) {
+    const url = btn ? btn.getAttribute('data-copy-url') : '';
+    if (!url || !btn) return;
+    const showCopied = () => {
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy Link'; }, 2000);
+    };
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, url.length);
+      try {
+        document.execCommand('copy');
+        showCopied();
+      } finally {
+        document.body.removeChild(ta);
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(showCopied).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+</script>
 {% endblock %}

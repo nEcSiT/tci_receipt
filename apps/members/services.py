@@ -1043,174 +1043,241 @@ class MemberImportService:
     @classmethod
     def parse_and_validate_file(cls, file_obj, actor: User) -> dict:
         import openpyxl
+        from django.conf import settings
         from apps.core.utils.phone import validate_phone_number
 
         if not actor.is_system_administrator and not actor.has_permission("member.create"):
             raise PermissionDenied("You do not have permission to import members.")
 
+        max_bytes = getattr(settings, "EXCEL_MAX_UPLOAD_BYTES", 5 * 1024 * 1024)
+        max_rows = getattr(settings, "EXCEL_MAX_ROWS", 2000)
+
         try:
-            file_bytes = file_obj.read()
+            file_bytes = file_obj.read(max_bytes + 1)
+            if len(file_bytes) > max_bytes:
+                raise ValidationError(f"Excel file exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.")
             file_hash = hashlib.sha256(file_bytes).hexdigest()
             file_obj.seek(0)
-            wb = openpyxl.load_workbook(file_obj, data_only=True)
+            wb = openpyxl.load_workbook(file_obj, read_only=True, data_only=True)
+        except ValidationError:
+            raise
         except Exception as e:
             raise ValidationError(f"Unable to read Excel file: {str(e)}")
 
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
         try:
-            raw_headers = next(rows_iter)
-        except StopIteration:
-            raise ValidationError("The uploaded Excel file is empty.")
+            ws = wb.active
+            rows_iter = ws.iter_rows(values_only=True)
+            try:
+                raw_headers = next(rows_iter)
+            except StopIteration:
+                raise ValidationError("The uploaded Excel file is empty.")
 
-        if not raw_headers:
-            raise ValidationError("The uploaded Excel file does not contain a header row.")
+            if not raw_headers:
+                raise ValidationError("The uploaded Excel file does not contain a header row.")
 
-        # Map header positions
-        col_map = {}
-        for idx, h in enumerate(raw_headers):
-            if h is None:
-                continue
-            h_clean = str(h).strip().lower().replace("*", "").strip()
-            if "first" in h_clean:
-                col_map["first_name"] = idx
-            elif "middle" in h_clean:
-                col_map["middle_name"] = idx
-            elif "last" in h_clean:
-                col_map["last_name"] = idx
-            elif "phone" in h_clean:
-                col_map["phone_number"] = idx
-            elif "email" in h_clean:
-                col_map["email"] = idx
-            elif "ministry" in h_clean:
-                col_map["ministry"] = idx
-            elif "team" in h_clean:
-                col_map["team"] = idx
-            elif "dept" in h_clean or "department" in h_clean:
-                col_map["department"] = idx
+            # Map header positions
+            col_map = {}
+            for idx, h in enumerate(raw_headers):
+                if h is None:
+                    continue
+                h_clean = str(h).strip().lower().replace("*", "").strip()
+                if "first" in h_clean:
+                    col_map["first_name"] = idx
+                elif "middle" in h_clean:
+                    col_map["middle_name"] = idx
+                elif "last" in h_clean:
+                    col_map["last_name"] = idx
+                elif "phone" in h_clean:
+                    col_map["phone_number"] = idx
+                elif "email" in h_clean:
+                    col_map["email"] = idx
+                elif "ministry" in h_clean:
+                    col_map["ministry"] = idx
+                elif "team" in h_clean:
+                    col_map["team"] = idx
+                elif "dept" in h_clean or "department" in h_clean:
+                    col_map["department"] = idx
 
-        if "first_name" not in col_map or "last_name" not in col_map:
-            raise ValidationError(
-                "Missing required columns in Excel header. 'First Name' and 'Last Name' are required."
-            )
+            if "first_name" not in col_map or "last_name" not in col_map:
+                raise ValidationError(
+                    "Missing required columns in Excel header. 'First Name' and 'Last Name' are required."
+                )
 
-        seen_phones_in_file: dict[str, int] = {}
-        parsed_rows = []
-        valid_count = 0
-        conflict_count = 0
-        review_required_count = 0
-        error_count = 0
+            raw_rows_data = []
+            all_phone_variants = set()
+            phoneless_first_names = set()
+            phoneless_last_names = set()
 
-        for row_num, row_values in enumerate(rows_iter, start=2):
-            if not row_values or all(v is None or str(v).strip() == "" for v in row_values):
-                continue  # skip completely blank rows
+            for row_num, row_values in enumerate(rows_iter, start=2):
+                if not row_values or all(v is None or str(v).strip() == "" for v in row_values):
+                    continue  # skip completely blank rows
 
-            def get_val(key):
-                idx = col_map.get(key)
-                if idx is not None and idx < len(row_values):
-                    val = row_values[idx]
-                    if val is not None:
-                        s = str(val).strip()
-                        # Reject or sanitize formula injections
-                        if s.startswith("="):
-                            s = s[1:].strip()
-                        return s
-                return ""
+                if len(raw_rows_data) >= max_rows:
+                    raise ValidationError(f"Excel file exceeds maximum allowed limit of {max_rows} rows per upload.")
 
-            first_name = get_val("first_name")
-            middle_name = get_val("middle_name")
-            last_name = get_val("last_name")
-            phone_raw = get_val("phone_number")
-            email = get_val("email")
-            ministry = get_val("ministry")
-            team = get_val("team")
-            department = get_val("department")
+                def get_val(key):
+                    idx = col_map.get(key)
+                    if idx is not None and idx < len(row_values):
+                        val = row_values[idx]
+                        if val is not None:
+                            s = str(val).strip()
+                            # Reject or sanitize formula injections
+                            if s.startswith("="):
+                                s = s[1:].strip()
+                            return s
+                    return ""
 
-            row_errors = []
-            status = "READY"
-            matched_member_info = None
+                first_name = get_val("first_name")
+                middle_name = get_val("middle_name")
+                last_name = get_val("last_name")
+                phone_raw = get_val("phone_number")
+                clean_phone = clean_phone_number(phone_raw) if phone_raw else ""
 
-            # 1. Name validation
-            if not first_name or not last_name:
-                row_errors.append("First name and last name are required.")
-                status = "ERROR"
+                if clean_phone:
+                    all_phone_variants.update(get_phone_lookup_variants(clean_phone))
+                elif first_name and last_name:
+                    phoneless_first_names.add(first_name.lower())
+                    phoneless_last_names.add(last_name.lower())
 
-            # 2. Phone validation
-            clean_phone = clean_phone_number(phone_raw) if phone_raw else ""
-            if phone_raw and not clean_phone:
-                row_errors.append("Invalid phone number format.")
-                status = "ERROR"
-            elif clean_phone:
-                if not validate_phone_number(clean_phone):
-                    row_errors.append(f"Phone number '{phone_raw}' is not a valid phone number (expected 9-15 digits).")
-                    status = "ERROR"
-                else:
-                    # In-file duplicate check
-                    if clean_phone in seen_phones_in_file:
-                        prev_row = seen_phones_in_file[clean_phone]
-                        row_errors.append(f"Duplicate phone number in file (already in row {prev_row}).")
-                        status = "CONFLICT"
-                    else:
-                        seen_phones_in_file[clean_phone] = row_num
+                raw_rows_data.append({
+                    "row_num": row_num,
+                    "first_name": first_name,
+                    "middle_name": middle_name,
+                    "last_name": last_name,
+                    "phone_raw": phone_raw,
+                    "clean_phone": clean_phone,
+                    "email": get_val("email"),
+                    "ministry": get_val("ministry"),
+                    "team": get_val("team"),
+                    "department": get_val("department"),
+                })
 
-                    # Database conflict check
-                    variants = get_phone_lookup_variants(clean_phone)
-                    existing_phone = MemberPhoneNumber.objects.filter(
-                        phone_number__in=variants,
-                        is_active=True,
-                    ).select_related("member").first()
+            # Batch-fetch active phone conflicts and phoneless name matches (eliminates N+1)
+            active_phones_map = {}
+            if all_phone_variants:
+                for ph in MemberPhoneNumber.objects.filter(
+                    phone_number__in=all_phone_variants,
+                    is_active=True,
+                ).select_related("member"):
+                    active_phones_map[ph.phone_number] = ph.member
 
-                    if existing_phone:
-                        m = existing_phone.member
-                        matched_member_info = f"{m.full_name} ({m.member_number})"
-                        row_errors.append(f"This phone number is already registered to another member ({matched_member_info}).")
-                        status = "CONFLICT"
-            else:
-                # No phone number provided
-                # PRD rule: Flag for staff review before creating potentially duplicate members.
-                # Do NOT identify or merge people solely by name.
-                if status != "ERROR":
-                    existing_m = Member.objects.filter(
-                        first_name__iexact=first_name,
-                        last_name__iexact=last_name,
+            existing_by_name = {}
+            if phoneless_first_names and phoneless_last_names:
+                from django.db.models.functions import Lower
+                for m in (
+                    Member.objects.annotate(
+                        _fn_lower=Lower("first_name"),
+                        _ln_lower=Lower("last_name"),
+                    )
+                    .filter(
+                        _fn_lower__in=phoneless_first_names,
+                        _ln_lower__in=phoneless_last_names,
                         status=MemberStatus.ACTIVE,
-                    ).first()
-                    if existing_m:
-                        matched_member_info = f"{existing_m.full_name} ({existing_m.member_number})"
-                        row_errors.append(
-                            f"No phone number provided and a member with this name already exists ({matched_member_info}). "
-                            f"Requires staff review to prevent creating duplicate members."
-                        )
-                        status = "REVIEW_REQUIRED"
+                    )
+                ):
+                    key = (m._fn_lower, m._ln_lower)
+                    existing_by_name.setdefault(key, m)
+
+            seen_phones_in_file: dict[str, int] = {}
+            parsed_rows = []
+            valid_count = 0
+            conflict_count = 0
+            review_required_count = 0
+            error_count = 0
+
+            for rd in raw_rows_data:
+                row_num = rd["row_num"]
+                first_name = rd["first_name"]
+                middle_name = rd["middle_name"]
+                last_name = rd["last_name"]
+                phone_raw = rd["phone_raw"]
+                clean_phone = rd["clean_phone"]
+                email = rd["email"]
+                ministry = rd["ministry"]
+                team = rd["team"]
+                department = rd["department"]
+
+                row_errors = []
+                status = "READY"
+                matched_member_info = None
+
+                # 1. Name validation
+                if not first_name or not last_name:
+                    row_errors.append("First name and last name are required.")
+                    status = "ERROR"
+
+                # 2. Phone validation
+                if phone_raw and not clean_phone:
+                    row_errors.append("Invalid phone number format.")
+                    status = "ERROR"
+                elif clean_phone:
+                    if not validate_phone_number(clean_phone):
+                        row_errors.append(f"Phone number '{phone_raw}' is not a valid phone number (expected 9-15 digits).")
+                        status = "ERROR"
                     else:
-                        row_errors.append(
-                            "No phone number provided. Requires staff review before creating a member record without phone contact."
-                        )
-                        status = "REVIEW_REQUIRED"
+                        # In-file duplicate check
+                        if clean_phone in seen_phones_in_file:
+                            prev_row = seen_phones_in_file[clean_phone]
+                            row_errors.append(f"Duplicate phone number in file (already in row {prev_row}).")
+                            status = "CONFLICT"
+                        else:
+                            seen_phones_in_file[clean_phone] = row_num
 
-            if status == "READY":
-                valid_count += 1
-            elif status == "REVIEW_REQUIRED":
-                review_required_count += 1
-            elif status == "CONFLICT":
-                conflict_count += 1
-            else:
-                error_count += 1
+                        # Database conflict check (using bulk-prefetched map)
+                        existing_member = None
+                        for variant in get_phone_lookup_variants(clean_phone):
+                            if variant in active_phones_map:
+                                existing_member = active_phones_map[variant]
+                                break
 
-            parsed_rows.append({
-                "row_number": row_num,
-                "first_name": first_name,
-                "middle_name": middle_name,
-                "last_name": last_name,
-                "phone_number": clean_phone or phone_raw,
-                "email": email,
-                "ministry": ministry,
-                "team": team,
-                "department": department,
-                "status": status,
-                "errors": row_errors,
-                "matched_member": matched_member_info,
-            })
+                        if existing_member:
+                            matched_member_info = f"{existing_member.full_name} ({existing_member.member_number})"
+                            row_errors.append(f"This phone number is already registered to another member ({matched_member_info}).")
+                            status = "CONFLICT"
+                else:
+                    # No phone number provided
+                    # PRD rule: Flag for staff review before creating potentially duplicate members.
+                    # Do NOT identify or merge people solely by name.
+                    if status != "ERROR":
+                        existing_m = existing_by_name.get((first_name.lower(), last_name.lower()))
+                        if existing_m:
+                            matched_member_info = f"{existing_m.full_name} ({existing_m.member_number})"
+                            row_errors.append(
+                                f"No phone number provided and a member with this name already exists ({matched_member_info}). "
+                                f"Requires staff review to prevent creating duplicate members."
+                            )
+                            status = "REVIEW_REQUIRED"
+                        else:
+                            row_errors.append(
+                                "No phone number provided. Requires staff review before creating a member record without phone contact."
+                            )
+                            status = "REVIEW_REQUIRED"
+
+                if status == "READY":
+                    valid_count += 1
+                elif status == "REVIEW_REQUIRED":
+                    review_required_count += 1
+                elif status == "CONFLICT":
+                    conflict_count += 1
+                else:
+                    error_count += 1
+
+                parsed_rows.append({
+                    "row_number": row_num,
+                    "first_name": first_name,
+                    "middle_name": middle_name,
+                    "last_name": last_name,
+                    "phone_number": clean_phone or phone_raw,
+                    "email": email,
+                    "ministry": ministry,
+                    "team": team,
+                    "department": department,
+                    "status": status,
+                    "errors": row_errors,
+                    "matched_member": matched_member_info,
+                })
+        finally:
+            wb.close()
 
         return {
             "file_hash": file_hash,

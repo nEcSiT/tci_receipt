@@ -1,9 +1,52 @@
 {% extends 'requisitions/public_base.html' %}
+
 {% block content %}
-<p>Create a draft, save your progress and submit when ready. No staff account is needed.</p>
-<p>Your private link grants access to your request. Keep it safe and do not share it.</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if creation_key %}<form method="post">{% csrf_token %}
-<input type="hidden" name="creation_key" value="{{ creation_key }}">
-<button class="btn btn-primary" type="submit">Create draft</button></form>{% endif %}
+<div class="req-section-card" style="max-width: 680px; margin: 0 auto;">
+  <div style="margin-bottom: 20px;">
+    <h2 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0 0 8px 0;">
+      Request Ministry or Operational Funds
+    </h2>
+    <p style="font-size: 15px; color: var(--text-secondary); line-height: 1.6; margin: 0;">
+      Submit a fund requisition directly to the TCI Higher Life Center finance office. No staff login is required.
+    </p>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 24px;">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 700; color: var(--brand-orange); text-transform: uppercase; margin-bottom: 4px;">Step 1</div>
+      <div style="font-size: 14px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">Fill Details</div>
+      <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.45;">Provide requester contact, ministry, purpose, and requested GHS amount.</div>
+    </div>
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 700; color: var(--brand-orange); text-transform: uppercase; margin-bottom: 4px;">Step 2</div>
+      <div style="font-size: 14px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">Attach Quotes</div>
+      <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.45;">Optionally upload supporting invoices or quotations (PDF or images).</div>
+    </div>
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px;">
+      <div style="font-size: 12px; font-weight: 700; color: var(--brand-orange); text-transform: uppercase; margin-bottom: 4px;">Step 3</div>
+      <div style="font-size: 14px; font-weight: 700; color: var(--brand-navy); margin-bottom: 4px;">Submit &amp; Track</div>
+      <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.45;">Submit for finance review and track status using your private link.</div>
+    </div>
+  </div>
+
+  <div style="background: var(--info-soft); border-left: 4px solid var(--info); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 24px; font-size: 13.5px; color: var(--text-primary); line-height: 1.5;">
+    <strong>Private Access Link:</strong> Starting a request generates a private resume link so you can save a draft and finish later. Keep that link safe and do not share it publicly.
+  </div>
+
+  {% if error %}
+  <div class="alert alert-danger" role="alert" style="margin-bottom: 20px;">
+    <span>{{ error }}</span>
+  </div>
+  {% endif %}
+
+  {% if creation_key %}
+  <form method="post" style="display: flex; justify-content: flex-end;">
+    {% csrf_token %}
+    <input type="hidden" name="creation_key" value="{{ creation_key }}">
+    <button class="btn btn-primary" type="submit" style="padding: 0 28px;">
+      Start Fund Requisition &rarr;
+    </button>
+  </form>
+  {% endif %}
+</div>
 {% endblock %}

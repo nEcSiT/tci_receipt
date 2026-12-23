@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 
 {% block title %}Import Results — TCI Higher Life Center{% endblock %}
+{% block page_title %}Import Results{% endblock %}
+
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'members:member_list' %}">Members</a> &rsaquo;
+<strong>Import Results</strong>
+{% endblock %}
 
 {% block content %}
-<div class="page-header" style="margin-bottom: 24px;">
-  <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">
-    <a href="{% url 'core:dashboard' %}" style="color: var(--text-secondary); text-decoration: none;">Dashboard</a> &rsaquo;
-    <a href="{% url 'members:member_list' %}" style="color: var(--text-secondary); text-decoration: none;">Members</a> &rsaquo;
-    <span>Import Results</span>
-  </div>
-  <h1 style="font-size: 24px; font-weight: 700; color: var(--navy-dark); margin: 0;">
+<div class="page-header">
+  <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0;">
     Member Import Results
   </h1>
 </div>

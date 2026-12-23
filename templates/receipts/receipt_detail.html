@@ -31,7 +31,7 @@
       {% endif %}
     </div>
     <div style="font-size: 14px; color: var(--text-secondary);">
-      Linked to Contribution <strong><a href="{% url 'contributions:contribution_detail' contribution.id %}"><code>{{ contribution.contribution_number }}</code></a></strong>
+      Linked to Contribution <strong>{% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}<a href="{% url 'contributions:contribution_detail' contribution.id %}"><code>{{ contribution.contribution_number }}</code></a>{% else %}<code>{{ contribution.contribution_number }}</code>{% endif %}</strong>
       &bull; Issued on {{ receipt.generated_at|date:"F d, Y \a\t H:i" }} UTC
     </div>
   </div>
@@ -55,7 +55,7 @@
     {% endif %}
 
     {% if can_delete %}
-    <button type="button" class="btn btn-outline" style="color: #dc3545; border-color: rgba(220,53,69,0.3);" onclick="document.getElementById('deleteModal').style.display='flex'">
+    <button type="button" class="btn btn-outline" style="color: var(--error); border-color: rgba(180, 35, 24, 0.35);" onclick="document.getElementById('deleteModal').style.display='flex'">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
       Soft Delete
     </button>
@@ -109,7 +109,7 @@
 
       <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
         {% if contribution.member %}
-          Official Member ID: <strong><a href="{% url 'members:member_detail' contribution.member.id %}"><code>{{ contribution.member.member_number }}</code></a></strong>
+          Official Member ID: <strong>{% if is_system_administrator or user|has_perm:"member.view" %}<a href="{% url 'members:member_detail' contribution.member.id %}"><code>{{ contribution.member.member_number }}</code></a>{% else %}<code>{{ contribution.member.member_number }}</code>{% endif %}</strong>
           &bull; Status: <span class="badge badge-success" style="font-size: 10px; padding: 2px 6px;">{{ contribution.member.status }}</span>
         {% elif contribution.temporary_contributor %}
           Contributor Type: <span class="badge badge-warning" style="font-size: 11px;">Temporary / Unverified</span>
@@ -121,7 +121,7 @@
         {% endif %}
       </div>
 
-      <div style="background: rgba(43, 114, 186, 0.05); border-left: 3px solid #2B72BA; padding: 10px 14px; border-radius: 4px; font-size: 12px; color: #101828;">
+      <div style="background: var(--info-soft); border-left: 3px solid var(--info); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 12px; color: var(--text-primary);">
         <strong>Privacy Invariant:</strong> Contributor phone numbers are strictly protected and never displayed on official receipts or public verification records.
       </div>
     </div>
@@ -251,7 +251,7 @@
           <div>
             <strong>{{ d.channel }}</strong> &bull; Recipient: <code>{{ d.masked_recipient_phone }}</code>
             {% if d.failure_reason %}
-              <div style="font-size: 11px; color: #dc3545; margin-top: 2px;">{{ d.failure_reason }}</div>
+              <div style="font-size: 11px; color: var(--error); margin-top: 2px;">{{ d.failure_reason }}</div>
             {% endif %}
           </div>
           <div>
@@ -300,9 +300,9 @@
 
 <!-- Soft Delete Modal -->
 {% if can_delete %}
-<div id="deleteModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
-  <div class="card" style="width: 100%; max-width: 480px; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
-    <h3 style="font-size: 18px; font-weight: 700; color: #dc3545; margin-bottom: 12px;">
+<div id="deleteModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--overlay); z-index: 1000; align-items: center; justify-content: center;">
+  <div class="card" style="width: 100%; max-width: 480px; padding: 24px; box-shadow: var(--shadow-md);">
+    <h3 style="font-size: 18px; font-weight: 700; color: var(--error); margin-bottom: 12px;">
       Confirm Soft Deletion
     </h3>
     <p style="font-size: 14px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.5;">
@@ -321,7 +321,7 @@
         <button type="button" class="btn btn-outline" onclick="document.getElementById('deleteModal').style.display='none'">
           Cancel
         </button>
-        <button type="submit" class="btn btn-primary" style="background: #dc3545; border-color: #dc3545;">
+        <button type="submit" class="btn btn-destructive">
           Confirm Soft Delete
         </button>
       </div>

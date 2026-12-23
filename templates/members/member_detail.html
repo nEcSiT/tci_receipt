@@ -270,42 +270,50 @@
             {% for c in contributions %}
             <tr>
               <td>
-                <a href="{% url 'contributions:contribution_detail' c.id %}" style="font-weight: 700; color: var(--navy-dark); text-decoration: none;">
+                {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
+                <a href="{% url 'contributions:contribution_detail' c.id %}" style="font-weight: 700; color: var(--brand-navy); text-decoration: none;">
                   <code>{{ c.contribution_number }}</code>
                 </a>
+                {% else %}
+                <code style="font-weight: 700; color: var(--brand-navy);">{{ c.contribution_number }}</code>
+                {% endif %}
               </td>
               <td>{{ c.contribution_date|date:"M d, Y" }}</td>
               <td>{{ c.contribution_type.name }}</td>
               <td>{{ c.get_payment_mode_display }}</td>
-              <td style="font-weight: 700; color: var(--navy-dark);">{{ c.amount|floatformat:2 }}</td>
+              <td style="font-weight: 700; color: var(--brand-navy);">{{ c.amount|floatformat:2 }}</td>
               <td>
                 {% if c.status == 'CONFIRMED' %}
                   <span class="badge badge-success">Confirmed</span>
                 {% elif c.status == 'PENDING' %}
                   <span class="badge badge-warning">Pending</span>
                 {% else %}
-                  <span class="badge badge-danger">{{ c.status }}</span>
+                  <span class="badge badge-error">{{ c.status }}</span>
                 {% endif %}
               </td>
               <td style="text-align: right;">
                 <div style="display: inline-flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap;">
+                  {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"contribution.create" or user|has_perm:"contribution.edit_own" %}
                   <a href="{% url 'contributions:contribution_detail' c.id %}" class="btn btn-outline btn-sm" style="padding: 2px 8px; font-size: 11px;">
                     View
                   </a>
+                  {% endif %}
                   {% if c.receipt %}
+                    {% if is_system_administrator or user|has_perm:"contribution.view" or user|has_perm:"receipt.view_own" %}
                     <a href="{% url 'receipts:receipt_detail' c.receipt.id %}" class="btn btn-outline btn-sm" style="padding: 2px 8px; font-size: 11px;">
                       View Receipt
                     </a>
                     <a href="{% url 'receipts:receipt_pdf' c.receipt.id %}?download=1" target="_blank" class="btn btn-primary btn-sm" style="padding: 2px 8px; font-size: 11px;">
                       PDF
                     </a>
+                    {% endif %}
                   {% endif %}
                 </div>
               </td>
             </tr>
             {% empty %}
             <tr>
-              <td colspan="5" style="text-align: center; padding: 32px 16px; color: var(--text-muted);">
+              <td colspan="7" style="text-align: center; padding: 32px 16px; color: var(--text-muted);">
                 <div style="font-weight: 600; font-size: 14px; margin-bottom: 4px;">No contributions recorded yet</div>
                 <div style="font-size: 13px;">Automatic and manual contributions linked to this member will appear here.</div>
               </td>

@@ -14,13 +14,14 @@ def get_current_user():
     return None
 
 
+from apps.core.utils.security import get_client_ip as _get_client_ip
+
+
 def get_client_ip(request):
     if not request:
         return None
-    x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
-    if x_forwarded_for:
-        return x_forwarded_for.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR")
+    ip = _get_client_ip(request)
+    return None if ip == "unknown" else ip
 
 
 class AuditMiddleware:

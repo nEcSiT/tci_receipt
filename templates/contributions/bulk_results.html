@@ -1,16 +1,19 @@
 {% extends "base.html" %}
+{% load account_tags %}
 
 {% block title %}Bulk Contributions Recorded — TCI Higher Life Center{% endblock %}
+{% block page_title %}Batch Results{% endblock %}
+
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'contributions:contribution_list' %}">Contributions</a> &rsaquo;
+<strong>Batch Results</strong>
+{% endblock %}
 
 {% block content %}
-<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;">
+<div class="page-header" style="align-items: flex-start;">
   <div>
-    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">
-      <a href="{% url 'core:dashboard' %}" style="color: var(--text-secondary); text-decoration: none;">Dashboard</a> &rsaquo;
-      <a href="{% url 'contributions:contribution_list' %}" style="color: var(--text-secondary); text-decoration: none;">Contributions</a> &rsaquo;
-      <span>Batch Results</span>
-    </div>
-    <h1 style="font-size: 24px; font-weight: 700; color: var(--navy-dark); margin: 0;">
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0;">
       Batch Recorded Successfully
     </h1>
     <div style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;">
@@ -29,18 +32,18 @@
 </div>
 
 <!-- Summary Cards -->
-<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px;">
-  <div class="card" style="padding: 18px; border-left: 4px solid #0b7a42;">
-    <div style="font-size: 12px; color: #0b7a42; text-transform: uppercase; font-weight: 600;">Recorded Contributions</div>
-    <div style="font-size: 28px; font-weight: 700; color: #0b7a42; margin-top: 4px;">{{ result.count }}</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">
+  <div class="metric-card accent-green">
+    <div class="metric-label">Recorded Contributions</div>
+    <div class="metric-value">{{ result.count }}</div>
   </div>
-  <div class="card" style="padding: 18px; border-left: 4px solid var(--color-orange);">
-    <div style="font-size: 12px; color: var(--color-orange); text-transform: uppercase; font-weight: 600;">Total Amount Recorded</div>
-    <div style="font-size: 26px; font-weight: 700; color: var(--navy-dark); margin-top: 4px;">GHS {{ result.total_amount|floatformat:2 }}</div>
+  <div class="metric-card accent-orange">
+    <div class="metric-label">Total Amount Recorded</div>
+    <div class="metric-value">GHS {{ result.total_amount|floatformat:2 }}</div>
   </div>
-  <div class="card" style="padding: 18px; border-left: 4px solid var(--navy-dark);">
-    <div style="font-size: 12px; color: var(--navy-dark); text-transform: uppercase; font-weight: 600;">Receipts Issued</div>
-    <div style="font-size: 28px; font-weight: 700; color: var(--navy-dark); margin-top: 4px;">{{ result.receipts|length }}</div>
+  <div class="metric-card accent-blue">
+    <div class="metric-label">Receipts Issued</div>
+    <div class="metric-value">{{ result.receipts|length }}</div>
   </div>
 </div>
 
@@ -90,7 +93,7 @@
               {% endif %}
             </td>
             <td>
-              <span class="badge badge-default" style="font-weight: 600;">
+              <span class="badge badge-neutral">
                 {{ c.contribution_type.name }}
               </span>
               {% if c.custom_type_description %}

@@ -6,6 +6,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
@@ -15,12 +16,26 @@ from apps.audit.services import AuditService
 from apps.contributions.models import ContributionType
 from apps.notifications.forms import NotificationTemplateForm
 from apps.notifications.models import (
+    ManualAction,
+    ManualActionPriority,
+    ManualActionStatus,
+    ManualActionType,
     Notification,
     NotificationStatus,
     NotificationTemplate,
     NotificationType,
 )
 from apps.notifications.services import NotificationTemplateService
+
+
+def check_manual_action_permission(user) -> bool:
+    if not user.is_authenticated or not user.is_active:
+        return False
+    return (
+        getattr(user, "is_system_administrator", False)
+        or user.has_permission("notification.view")
+        or user.has_permission("contribution.view")
+    )
 
 
 def check_template_manage_permission(user) -> bool:
@@ -234,7 +249,12 @@ class NotificationTemplateCreateView(LoginRequiredMixin, View):
             raise PermissionDenied("You do not have permission to create SMS templates.")
 
         form = NotificationTemplateForm()
-        initial_body = "Dear {first_name}, thank you for your contribution of {amount} {currency} ({contribution_type}) to TCI Higher Life Center on {date}. God bless you!"
+        initial_body = (
+            "Dear {first_name},\n\n"
+            "Thank you for your generous contribution of {amount} {currency} ({contribution_type}) "
+            "to TCI Higher Life Center on {date}.\n\n"
+            "God bless you abundantly!"
+        )
         form.initial["template_body"] = initial_body
         preview_text, _, _ = NotificationTemplateService.render_preview(initial_body)
 
@@ -408,3 +428,161 @@ class NotificationTemplatePreviewApiView(LoginRequiredMixin, View):
             "rendered": rendered,
             "error": error or "",
         })
+
+
+class ManualActionListView(LoginRequiredMixin, View):
+    """Operational queue for failed SMS, failed PDFs, merchant transactions, and duplicate reviews."""
+
+    def get(self, request):
+        if not check_manual_action_permission(request.user):
+            raise PermissionDenied("You do not have permission to view manual actions.")
+
+        status_filter = request.GET.get("status", ManualActionStatus.OPEN).strip()
+        type_filter = request.GET.get("action_type", "all").strip()
+        priority_filter = request.GET.get("priority", "all").strip()
+
+        qs = ManualAction.objects.select_related("assigned_to", "resolved_by").all()
+        if status_filter and status_filter != "all":
+            qs = qs.filter(status=status_filter)
+        if type_filter and type_filter != "all":
+            qs = qs.filter(action_type=type_filter)
+        if priority_filter and priority_filter != "all":
+            qs = qs.filter(priority=priority_filter)
+
+        paginator = Paginator(qs, 25)
+        page_obj = paginator.get_page(request.GET.get("page", 1))
+        open_count = ManualAction.objects.filter(status=ManualActionStatus.OPEN).count()
+
+        return render(
+            request,
+            "notifications/manual_action_list.html",
+            {
+                "page_obj": page_obj,
+                "status_filter": status_filter,
+                "type_filter": type_filter,
+                "priority_filter": priority_filter,
+                "open_count": open_count,
+                "statuses": ManualActionStatus.choices,
+                "action_types": ManualActionType.choices,
+                "priorities": ManualActionPriority.choices,
+            },
+        )
+
+
+class ManualActionDetailView(LoginRequiredMixin, View):
+    """Displays details and resolution/retry controls for a ManualAction item."""
+
+    def get(self, request, action_id):
+        if not check_manual_action_permission(request.user):
+            raise PermissionDenied("You do not have permission to view manual actions.")
+
+        action = get_object_or_404(
+            ManualAction.objects.select_related("assigned_to", "resolved_by"),
+            id=action_id,
+        )
+        can_retry = action.status != ManualActionStatus.RESOLVED and action.related_record_type in {"Notification", "Receipt"} and bool(action.related_record_id)
+        return render(
+            request,
+            "notifications/manual_action_detail.html",
+            {
+                "action": action,
+                "can_retry": can_retry,
+            },
+        )
+
+
+class ManualActionRetryView(LoginRequiredMixin, View):
+    """Triggers a retry task for eligible ManualAction items (Notification or Receipt PDF)."""
+
+    def post(self, request, action_id):
+        if not check_manual_action_permission(request.user):
+            raise PermissionDenied("You do not have permission to retry manual actions.")
+
+        action = get_object_or_404(ManualAction, id=action_id)
+        if action.status == ManualActionStatus.RESOLVED:
+            messages.info(request, "This manual action is already resolved.")
+            return redirect("notifications:manual_action_detail", action_id=action.id)
+
+        if action.related_record_type == "Notification" and action.related_record_id:
+            from apps.notifications.services import NotificationRetryService
+            notif = Notification.objects.filter(id=action.related_record_id).first()
+            if not notif:
+                messages.error(request, "Related notification record could not be found.")
+                return redirect("notifications:manual_action_detail", action_id=action.id)
+            if notif.status in (NotificationStatus.SENT, NotificationStatus.DELIVERED):
+                messages.info(request, "Related notification has already been sent.")
+            else:
+                notif.status = NotificationStatus.FAILED
+                notif.save(update_fields=["status", "updated_at"])
+                NotificationRetryService.retry_notification(
+                    notif,
+                    max_attempts=max(NotificationRetryService.MAX_ATTEMPTS, notif.attempt_count + 1),
+                    actor=request.user,
+                )
+                notif.refresh_from_db()
+                action.attempt_count = notif.attempt_count
+                if notif.status in (NotificationStatus.SENT, NotificationStatus.DELIVERED):
+                    action.status = ManualActionStatus.RESOLVED
+                    action.resolved_by = request.user
+                    action.resolved_at = timezone.now()
+                    action.resolution_notes = "Resolved automatically after manual retry succeeded."
+                    messages.success(request, "Notification retry succeeded and manual action was resolved.")
+                else:
+                    action.status = ManualActionStatus.IN_PROGRESS
+                    messages.warning(request, f"Notification retry did not succeed: {notif.failure_reason or 'Unknown error'}")
+                action.save()
+        elif action.related_record_type == "Receipt" and action.related_record_id:
+            from apps.receipts.tasks import generate_receipt_pdf_task
+            action.status = ManualActionStatus.IN_PROGRESS
+            action.attempt_count += 1
+            action.save(update_fields=["status", "attempt_count", "updated_at"])
+            generate_receipt_pdf_task.delay(str(action.related_record_id), force=True)
+            messages.success(request, "Receipt PDF regeneration task has been queued.")
+        else:
+            messages.error(request, "Automated retry is not available for this action type. Please resolve it manually.")
+            return redirect("notifications:manual_action_detail", action_id=action.id)
+
+        AuditService.log(
+            action="MANUAL_ACTION_RETRY_TRIGGERED",
+            entity_type="ManualAction",
+            entity_id=action.id,
+            user=request.user,
+            new_values={"status": action.status, "attempt_count": action.attempt_count},
+            result=AuditResult.SUCCESS,
+        )
+        return redirect("notifications:manual_action_detail", action_id=action.id)
+
+
+class ManualActionResolveView(LoginRequiredMixin, View):
+    """Marks a ManualAction resolved with mandatory resolution notes."""
+
+    def post(self, request, action_id):
+        if not check_manual_action_permission(request.user):
+            raise PermissionDenied("You do not have permission to resolve manual actions.")
+
+        action = get_object_or_404(ManualAction, id=action_id)
+        notes = request.POST.get("resolution_notes", "").strip()
+        if not notes:
+            messages.error(request, "Resolution notes are required to resolve a manual action.")
+            return redirect("notifications:manual_action_detail", action_id=action.id)
+
+        if action.status == ManualActionStatus.RESOLVED:
+            messages.info(request, "This manual action is already resolved.")
+            return redirect("notifications:manual_action_detail", action_id=action.id)
+
+        action.status = ManualActionStatus.RESOLVED
+        action.resolved_by = request.user
+        action.resolved_at = timezone.now()
+        action.resolution_notes = notes
+        action.save(update_fields=["status", "resolved_by", "resolved_at", "resolution_notes", "updated_at"])
+
+        AuditService.log(
+            action="MANUAL_ACTION_RESOLVED",
+            entity_type="ManualAction",
+            entity_id=action.id,
+            user=request.user,
+            new_values={"status": action.status, "resolution_notes": notes},
+            result=AuditResult.SUCCESS,
+        )
+        messages.success(request, "Manual action marked as resolved.")
+        return redirect("notifications:manual_action_detail", action_id=action.id)

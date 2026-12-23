@@ -5,6 +5,10 @@ app_name = "notifications"
 
 urlpatterns = [
     path("", views.NotificationListView.as_view(), name="notification_list"),
+    path("manual-actions/", views.ManualActionListView.as_view(), name="manual_action_list"),
+    path("manual-actions/<uuid:action_id>/", views.ManualActionDetailView.as_view(), name="manual_action_detail"),
+    path("manual-actions/<uuid:action_id>/resolve/", views.ManualActionResolveView.as_view(), name="manual_action_resolve"),
+    path("manual-actions/<uuid:action_id>/retry/", views.ManualActionRetryView.as_view(), name="manual_action_retry"),
     path("<uuid:notification_id>/", views.NotificationDetailView.as_view(), name="notification_detail"),
     path("templates/", views.NotificationTemplateListView.as_view(), name="template_list"),
     path("templates/create/", views.NotificationTemplateCreateView.as_view(), name="template_create"),

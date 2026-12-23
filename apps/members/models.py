@@ -62,6 +62,9 @@ class Member(UUIDBaseModel):
         verbose_name = "Member"
         verbose_name_plural = "Members"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["first_name", "last_name"], name="idx_member_first_last"),
+        ]
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.member_number})"

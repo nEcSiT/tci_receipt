@@ -10,6 +10,7 @@ from django.views import View
 
 from apps.accounts.decorators import AppPermissionRequiredMixin
 from apps.contributions.models import Contribution, ContributionStatus, PaymentMode, PaymentTransactionStatus
+from apps.core.utils.security import sanitize_csv_cell
 from apps.reports.forms import PaymentSummaryFilters
 
 
@@ -61,7 +62,12 @@ class PaymentSummaryView(AppPermissionRequiredMixin, View):
             writer = csv.writer(response)
             writer.writerow(["Payment method", "Currency", "Contribution count", "Amount"])
             for row in rows:
-                writer.writerow([row["label"], row["currency"], row["count"], format(row["amount"], ".2f")])
+                writer.writerow([
+                sanitize_csv_cell(row["label"]),
+                sanitize_csv_cell(row["currency"]),
+                row["count"],
+                format(row["amount"], ".2f"),
+            ])
             return response
 
         export_params = params.copy()

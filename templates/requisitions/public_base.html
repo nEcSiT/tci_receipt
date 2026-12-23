@@ -1,12 +1,139 @@
 {% load static %}
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="same-origin">
-<title>Request funds — TCI Higher Life Center</title>
-<link rel="stylesheet" href="{% static 'css/tci-hlc.css' %}">
-<style>main{max-width:760px;margin:2rem auto;padding:1.5rem;background:var(--white);border-radius:12px}h2,h3{margin-top:1.25rem}p{margin:.75rem 0}ul{padding-left:1.25rem}input,select,textarea{max-width:100%;width:100%;box-sizing:border-box}label{display:block;margin-top:1rem}.resume-link{overflow-wrap:anywhere}.actions{display:flex;gap:1rem;flex-wrap:wrap;margin-top:1rem}</style>
-</head><body><main>
-<img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center logo" width="64" height="64">
-<h1>TCI Higher Life Center</h1><h2>Request funds</h2>
-{% block content %}{% endblock %}
-</main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>{% block title %}Request Funds — TCI Higher Life Center{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tci-hlc.css' %}">
+  <link rel="icon" type="image/png" href="{% static 'img/tci_hlc-logo.png' %}">
+  <style>
+    body {
+      background: var(--surface);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .portal-header {
+      background: var(--brand-navy);
+      color: var(--white);
+      padding: 26px 20px 22px;
+      text-align: center;
+    }
+    .portal-brand-stripe {
+      height: 4px;
+      background: linear-gradient(to right, var(--brand-orange) 0%, var(--brand-yellow) 50%, var(--brand-green) 100%);
+      width: 100%;
+    }
+    .portal-main {
+      max-width: 880px;
+      width: 100%;
+      margin: 32px auto;
+      padding: 0 18px;
+      flex: 1;
+    }
+    .portal-footer {
+      max-width: 880px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 18px 18px 30px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .portal-footer a {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .portal-footer a:hover {
+      color: var(--brand-navy);
+    }
+    .req-form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .req-form-full {
+      grid-column: 1 / -1;
+    }
+    .req-section-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .req-section-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--surface-subtle);
+    }
+    .req-step-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--brand-navy);
+      color: var(--white);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .req-section-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--brand-navy);
+      margin: 0;
+    }
+    .resume-link { overflow-wrap: anywhere; }
+    @media (max-width: 680px) {
+      .req-form-grid {
+        grid-template-columns: 1fr;
+      }
+      .req-section-card {
+        padding: 18px;
+      }
+    }
+  </style>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <header class="portal-header">
+    <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center logo" style="width: 64px; height: 64px; object-fit: contain; display: block; margin: 0 auto 10px auto;">
+    <h1 style="font-size: 22px; font-weight: 700; color: var(--white); margin: 0;">TCI Higher Life Center</h1>
+    <div style="font-family: var(--font-serif); font-size: 12.5px; font-style: italic; color: var(--brand-yellow); margin-top: 4px;">
+      Jesus Saves, Heals &amp; Satisfies
+    </div>
+    <div style="display: inline-block; margin-top: 10px; padding: 4px 12px; border-radius: var(--radius-full); background: rgba(81, 172, 253, 0.15); border: 1px solid rgba(81, 172, 253, 0.35); color: var(--brand-blue); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">
+      Fund Requisition Portal
+    </div>
+  </header>
+  <div class="portal-brand-stripe"></div>
+
+  <main class="portal-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="portal-footer">
+    <div>&copy; 2026 TCI Higher Life Center &middot; Official Financial Administration</div>
+    <div style="display: flex; gap: 18px;">
+      <a href="{% url 'receipts:receipt_verify' %}">Verify Receipt</a>
+      <a href="{% url 'accounts:login' %}">Staff Sign In</a>
+    </div>
+  </footer>
+</body>
+</html>

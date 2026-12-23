@@ -14,6 +14,7 @@ from apps.accounts.models import Role
 from apps.audit.models import AuditLog
 from apps.contributions.models import Contribution, ContributionType, PaymentMode
 from apps.core.services.storage import get_storage_service
+from apps.core.utils.security import get_client_ip, is_rate_limited
 from apps.receipts.models import Receipt, ReceiptStatus, ReceiptEdit, ReceiptDeliveryRecord
 from apps.receipts.services import ReceiptService, ReceiptPdfService
 
@@ -152,13 +153,19 @@ class ReceiptListView(View):
             except ValueError:
                 pass
 
-        # KPIs based on user's authorized scope
-        kpi_qs = qs.filter(status=ReceiptStatus.ACTIVE)
-        total_count = kpi_qs.count()
-        total_amount = kpi_qs.aggregate(total=Sum("contribution__amount"))["total"] or Decimal("0.00")
-        auto_count = kpi_qs.filter(generated_by_system=True).count()
-        manual_count = kpi_qs.filter(generated_by_system=False).count()
-        deleted_count = qs.filter(status=ReceiptStatus.DELETED).count() if is_admin else 0
+        # KPIs based on user's authorized scope (single conditional aggregate query)
+        kpi = qs.aggregate(
+            total_count=Count("id", filter=Q(status=ReceiptStatus.ACTIVE)),
+            total_amount=Sum("contribution__amount", filter=Q(status=ReceiptStatus.ACTIVE)),
+            auto_count=Count("id", filter=Q(status=ReceiptStatus.ACTIVE, generated_by_system=True)),
+            manual_count=Count("id", filter=Q(status=ReceiptStatus.ACTIVE, generated_by_system=False)),
+            deleted_count=Count("id", filter=Q(status=ReceiptStatus.DELETED)),
+        )
+        total_count = kpi["total_count"] or 0
+        total_amount = kpi["total_amount"] or Decimal("0.00")
+        auto_count = kpi["auto_count"] or 0
+        manual_count = kpi["manual_count"] or 0
+        deleted_count = (kpi["deleted_count"] or 0) if is_admin else 0
 
         # Pagination
         paginator = Paginator(qs, 25)
@@ -268,20 +275,23 @@ class ReceiptPdfView(View):
             raise PermissionDenied("You do not have permission to access this receipt PDF.")
 
         storage = get_storage_service()
-        try:
-            pdf_bytes = ReceiptPdfService.render_pdf(receipt)
-            if receipt.pdf_storage_key:
-                try:
-                    storage.save(receipt.pdf_storage_key, pdf_bytes)
-                except Exception:
-                    pass
-        except Exception:
-            pdf_bytes = None
-            if receipt.pdf_storage_key and storage.exists(receipt.pdf_storage_key):
-                try:
-                    pdf_bytes = storage.get(receipt.pdf_storage_key)
-                except Exception:
-                    pdf_bytes = None
+        pdf_bytes = None
+        if receipt.pdf_storage_key and storage.exists(receipt.pdf_storage_key):
+            try:
+                pdf_bytes = storage.get(receipt.pdf_storage_key)
+            except Exception:
+                pdf_bytes = None
+
+        if not pdf_bytes:
+            try:
+                pdf_bytes = ReceiptPdfService.render_pdf(receipt)
+                if receipt.pdf_storage_key:
+                    try:
+                        storage.save(receipt.pdf_storage_key, pdf_bytes)
+                    except Exception:
+                        pass
+            except Exception:
+                pdf_bytes = None
 
         if not pdf_bytes:
             return HttpResponse("We couldn’t prepare your PDF. Please try again or contact the church office.", status=503)
@@ -459,15 +469,13 @@ class ReceiptVerifyView(View):
         num = (receipt_number or request.GET.get("receipt_number", "")).strip()
         result = None
         if num:
-            client_key = request.META.get("REMOTE_ADDR", "unknown")
+            client_key = get_client_ip(request)
             rate_key = f"receipt-verify:{client_key}"
-            attempts = cache.get(rate_key, 0)
-            if attempts >= 30:
+            if is_rate_limited(rate_key, limit=30, timeout=300):
                 return render(request, "receipts/receipt_verify.html", {
                     "receipt_number": num,
                     "result": {"is_valid": False, "status": "RATE_LIMITED", "message": "Too many verification attempts. Please try again later."},
                 }, status=429)
-            cache.set(rate_key, attempts + 1, 300)
             result = ReceiptService.verify_receipt(num)
 
         return render(
@@ -480,51 +488,40 @@ class ReceiptVerifyView(View):
         )
 
 
-class ReceiptAccessView(View):
-    """
-    Public secure receipt access link via signed token (dispatched via SMS).
-    Allows recipient to view and download their official PDF without authentication.
-    """
+def _serve_public_receipt(request, receipt, error_code):
+    if not receipt:
+        if error_code == "EXPIRED":
+            error_msg = "This receipt link has expired. Please contact the church office for assistance."
+        else:
+            error_msg = "This receipt access link is invalid, expired, or has been revoked."
+        return render(
+            request,
+            "receipts/receipt_access.html",
+            {"is_valid": False, "error_message": error_msg},
+            status=404,
+        )
 
-    def get(self, request, token):
-        client_key = request.META.get("REMOTE_ADDR", "unknown")
-        rate_key = f"receipt-access:{client_key}"
-        attempts = cache.get(rate_key, 0)
-        if attempts >= 60:
-            return HttpResponse("Too many receipt access attempts. Please try again later.", status=429)
-        cache.set(rate_key, attempts + 1, 300)
+    if receipt.status == ReceiptStatus.DELETED:
+        return render(
+            request,
+            "receipts/receipt_access.html",
+            {
+                "is_valid": False,
+                "error_message": "This receipt has been revoked / soft-deleted and is no longer accessible.",
+            },
+            status=410,
+        )
 
-        receipt, error_code = ReceiptService.resolve_access_token(token)
-        if not receipt:
-            if error_code == "EXPIRED":
-                error_msg = "This receipt link has expired. Please contact the church office for assistance."
-            else:
-                error_msg = "This receipt access link is invalid, expired, or has been revoked."
-            return render(
-                request,
-                "receipts/receipt_access.html",
-                {
-                    "is_valid": False,
-                    "error_message": error_msg,
-                },
-                status=404,
-            )
+    if request.GET.get("download") == "1":
+        storage = get_storage_service()
+        pdf_bytes = None
+        if receipt.pdf_storage_key and storage.exists(receipt.pdf_storage_key):
+            try:
+                pdf_bytes = storage.get(receipt.pdf_storage_key)
+            except Exception:
+                pdf_bytes = None
 
-        if receipt.status == ReceiptStatus.DELETED:
-            return render(
-                request,
-                "receipts/receipt_access.html",
-                {
-                    "is_valid": False,
-                    "error_message": "This receipt has been revoked / soft-deleted and is no longer accessible.",
-                },
-                status=410,
-            )
-
-        # If download query param requested, stream the PDF
-        if request.GET.get("download") == "1":
-            storage = get_storage_service()
-            pdf_bytes = None
+        if not pdf_bytes:
             try:
                 pdf_bytes = ReceiptPdfService.render_pdf(receipt)
                 if receipt.pdf_storage_key:
@@ -533,33 +530,52 @@ class ReceiptAccessView(View):
                     except Exception:
                         pass
             except Exception:
-                if receipt.pdf_storage_key and storage.exists(receipt.pdf_storage_key):
-                    try:
-                        pdf_bytes = storage.get(receipt.pdf_storage_key)
-                    except Exception:
-                        pdf_bytes = None
+                pdf_bytes = None
 
-            if not pdf_bytes:
-                return render(
-                    request,
-                    "receipts/receipt_access.html",
-                    {
-                        "is_valid": False,
-                        "error_message": "We couldn’t prepare your PDF. Please try again or contact the church office.",
-                    },
-                    status=500,
-                )
+        if not pdf_bytes:
+            return render(
+                request,
+                "receipts/receipt_access.html",
+                {
+                    "is_valid": False,
+                    "error_message": "We couldn’t prepare your PDF. Please try again or contact the church office.",
+                },
+                status=500,
+            )
 
-            response = HttpResponse(pdf_bytes, content_type="application/pdf")
-            response["Content-Disposition"] = f'attachment; filename="{receipt.receipt_number}.pdf"'
-            return response
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{receipt.receipt_number}.pdf"'
+        return response
 
-        return render(
-            request,
-            "receipts/receipt_access.html",
-            {
-                "is_valid": True,
-                "receipt": receipt,
-                "token": token,
-            },
-        )
+    return render(
+        request,
+        "receipts/receipt_access.html",
+        {"is_valid": True, "receipt": receipt},
+    )
+
+
+class ReceiptAccessView(View):
+    """
+    Public secure receipt access link via signed token (dispatched via SMS).
+    Allows recipient to view and download their official PDF without authentication.
+    """
+
+    def get(self, request, token):
+        client_key = get_client_ip(request)
+        if is_rate_limited(f"receipt-access:{client_key}", limit=60, timeout=300):
+            return HttpResponse("Too many receipt access attempts. Please try again later.", status=429)
+
+        receipt, error_code = ReceiptService.resolve_access_token(token)
+        return _serve_public_receipt(request, receipt, error_code)
+
+
+class ReceiptShortAccessView(View):
+    """Public short receipt access link (/rc/<code>/) dispatched via SMS."""
+
+    def get(self, request, code):
+        client_key = get_client_ip(request)
+        if is_rate_limited(f"receipt-access:{client_key}", limit=60, timeout=300):
+            return HttpResponse("Too many receipt access attempts. Please try again later.", status=429)
+
+        receipt, error_code = ReceiptService.resolve_short_code(code)
+        return _serve_public_receipt(request, receipt, error_code)

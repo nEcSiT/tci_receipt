@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 
 {% block title %}Upload Contributions from Excel — TCI Higher Life Center{% endblock %}
+{% block page_title %}Excel Upload{% endblock %}
+
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'contributions:contribution_list' %}">Contributions</a> &rsaquo;
+<strong>Excel Upload</strong>
+{% endblock %}
 
 {% block content %}
-<div class="page-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;">
+<div class="page-header" style="align-items: flex-start;">
   <div>
-    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">
-      <a href="{% url 'core:dashboard' %}" style="color: var(--text-secondary); text-decoration: none;">Dashboard</a> &rsaquo;
-      <a href="{% url 'contributions:contribution_list' %}" style="color: var(--text-secondary); text-decoration: none;">Contributions</a> &rsaquo;
-      <span>Upload from Excel</span>
-    </div>
-    <h1 style="font-size: 24px; font-weight: 700; color: var(--navy-dark); margin: 0;">
+    <h1 style="font-size: 24px; font-weight: 700; color: var(--brand-navy); margin: 0;">
       Upload Contributions from Excel
     </h1>
     <div style="font-size: 14px; color: var(--text-secondary); margin-top: 4px;">

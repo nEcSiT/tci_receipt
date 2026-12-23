@@ -1,0 +1,46 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Access Restricted — TCI Higher Life Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/tci-hlc.css' %}">
+  <link rel="icon" type="image/png" href="{% static 'img/tci_hlc-logo.png' %}">
+</head>
+<body class="status-page">
+  <main class="status-card">
+    <img src="{% static 'img/tci_hlc-logo.png' %}" alt="TCI Higher Life Center Logo" class="status-logo">
+    <div class="status-icon status-icon--warning" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    </div>
+    <span class="badge badge-warning" style="margin-bottom: 12px;">Access Restricted</span>
+    <h1 class="status-title">You don&rsquo;t have permission to view this page</h1>
+    <p class="status-message">
+      {% if exception %}
+        {{ exception }}
+      {% else %}
+        Your current role does not include access to this resource. If you believe you need access, please contact the System Administrator.
+      {% endif %}
+    </p>
+    <p class="status-subtext">
+      If this page was linked from another screen, your assigned permissions may have changed or the item may be locked to another handler.
+    </p>
+    <div class="status-actions">
+      {% if user.is_authenticated %}
+      <a href="{% url 'core:dashboard' %}" class="btn btn-primary">Return to Dashboard</a>
+      <button type="button" class="btn btn-outline" onclick="if (history.length > 1) { history.back(); } else { window.location.href='{% url 'core:dashboard' %}'; }">Go Back</button>
+      {% else %}
+      <a href="{% url 'accounts:login' %}" class="btn btn-primary">Sign In</a>
+      <a href="{% url 'receipts:receipt_verify' %}" class="btn btn-outline">Verify Receipt</a>
+      {% endif %}
+    </div>
+  </main>
+</body>
+</html>

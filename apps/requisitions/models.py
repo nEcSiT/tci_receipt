@@ -1,3 +1,5 @@
+import secrets
+import string
 import uuid
 from decimal import Decimal
 from django.db import models
@@ -21,6 +23,78 @@ class RequisitionStatus(models.TextChoices):
     EVIDENCE_SUBMITTED = "EVIDENCE_SUBMITTED", "Evidence Submitted"
     UNDER_VERIFICATION = "UNDER_VERIFICATION", "Under Verification"
     COMPLETED = "COMPLETED", "Completed"
+
+
+EVIDENCE_PHASE_STATUSES = (
+    RequisitionStatus.DISBURSED,
+    RequisitionStatus.EVIDENCE_SUBMITTED,
+    RequisitionStatus.UNDER_VERIFICATION,
+    RequisitionStatus.COMPLETED,
+)
+
+EVIDENCE_UPLOAD_ALLOWED_STATUSES = (
+    RequisitionStatus.DISBURSED,
+    RequisitionStatus.EVIDENCE_SUBMITTED,
+    RequisitionStatus.UNDER_VERIFICATION,
+)
+
+
+class RequisitionConfig(UUIDBaseModel):
+    """
+    Configurable requisition workflow settings (singleton row).
+    Table: requisition_configs
+    """
+    ordinary_amount_threshold = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("500.00"),
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="requisition_config_updates",
+    )
+
+    class Meta:
+        db_table = "requisition_configs"
+        verbose_name = "Requisition Configuration"
+        verbose_name_plural = "Requisition Configurations"
+
+    def clean(self):
+        if self.ordinary_amount_threshold is None or self.ordinary_amount_threshold < Decimal("0.00"):
+            raise ValidationError("Ordinary amount threshold must be zero or greater.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_ordinary_threshold(cls) -> Decimal:
+        config = cls.objects.order_by("-updated_at").first()
+        if config is not None:
+            return config.ordinary_amount_threshold
+        raw = getattr(settings, "REQUISITION_ORDINARY_AMOUNT_THRESHOLD", "500.00")
+        return Decimal(str(raw))
+
+    @classmethod
+    def set_ordinary_threshold(cls, amount: Decimal, actor=None) -> "RequisitionConfig":
+        config = cls.objects.order_by("-updated_at").first()
+        if config is None:
+            config = cls(ordinary_amount_threshold=amount, updated_by=actor)
+        else:
+            config.ordinary_amount_threshold = amount
+            config.updated_by = actor
+        config.save()
+        return config
+
+SHORT_CODE_ALPHABET = string.ascii_letters + string.digits
+SHORT_CODE_LENGTH = 8
+
+
+def generate_short_code(length: int = SHORT_CODE_LENGTH) -> str:
+    return "".join(secrets.choice(SHORT_CODE_ALPHABET) for _ in range(length))
 
 
 class PreferredDisbursementMethod(models.TextChoices):
@@ -96,6 +170,14 @@ class Requisition(UUIDBaseModel):
     submitted_at = models.DateTimeField(null=True, blank=True)
     access_version = models.UUIDField(default=uuid.uuid4, editable=False)
     creation_key = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    short_code = models.CharField(
+        max_length=16,
+        unique=True,
+        db_index=True,
+        editable=False,
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = "requisitions"
@@ -119,9 +201,19 @@ class Requisition(UUIDBaseModel):
             if original and original.status == RequisitionStatus.REJECTED:
                 raise ValidationError("Rejected requisitions cannot be edited or resubmitted. A new requisition is required.")
 
+    @classmethod
+    def _generate_unique_short_code(cls) -> str:
+        for _ in range(20):
+            code = generate_short_code()
+            if not cls.objects.filter(short_code=code).exists():
+                return code
+        raise RuntimeError("Could not generate a unique requisition short code.")
+
     def save(self, *args, **kwargs):
         if not self.requisition_number:
             self.requisition_number = IdGenerator.generate_requisition_number()
+        if not self.short_code:
+            self.short_code = self._generate_unique_short_code()
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -130,7 +222,10 @@ class Requisition(UUIDBaseModel):
 
     @property
     def current_assignment(self):
-        return self.assignments.filter(is_current=True).first()
+        for assignment in self.assignments.all():
+            if assignment.is_current:
+                return assignment
+        return None
 
     @property
     def is_locked(self) -> bool:

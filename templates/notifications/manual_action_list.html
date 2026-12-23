@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Manual Actions Queue — TCI Higher Life Center{% endblock %}
+{% block page_title %}Manual Actions Queue{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo;
+<a href="{% url 'notifications:notification_list' %}">Notifications</a> &rsaquo;
+<strong>Manual Actions</strong>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 20px;">
+  <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+    <div>
+      <h3 class="card-title">Manual Actions Queue</h3>
+      <p style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0 0;">
+        Items escalated after automated retries or requiring staff review.
+      </p>
+    </div>
+    <span class="badge badge-warning">{{ open_count }} Open</span>
+  </div>
+
+  <form method="get" style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px;">
+    <select name="status" class="form-control" style="max-width: 180px;">
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+      {% for val, label in statuses %}
+      <option value="{{ val }}" {% if status_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select name="action_type" class="form-control" style="max-width: 240px;">
+      <option value="all" {% if type_filter == 'all' %}selected{% endif %}>All Types</option>
+      {% for val, label in action_types %}
+      <option value="{{ val }}" {% if type_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select name="priority" class="form-control" style="max-width: 160px;">
+      <option value="all" {% if priority_filter == 'all' %}selected{% endif %}>All Priorities</option>
+      {% for val, label in priorities %}
+      <option value="{{ val }}" {% if priority_filter == val %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+  </form>
+
+  <div class="table-responsive">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Priority</th>
+          <th>Attempts</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th style="text-align: right;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in page_obj %}
+        <tr>
+          <td><strong>{{ item.get_action_type_display }}</strong></td>
+          <td>{{ item.description|truncatechars:90 }}</td>
+          <td>
+            <span class="badge {% if item.priority == 'CRITICAL' or item.priority == 'HIGH' %}badge-danger{% else %}badge-neutral{% endif %}">
+              {{ item.get_priority_display }}
+            </span>
+          </td>
+          <td>{{ item.attempt_count }}</td>
+          <td>
+            <span class="badge {% if item.status == 'RESOLVED' %}badge-success{% elif item.status == 'OPEN' %}badge-warning{% else %}badge-neutral{% endif %}">
+              {{ item.get_status_display }}
+            </span>
+          </td>
+          <td>{{ item.created_at|date:"Y-m-d H:i" }}</td>
+          <td style="text-align: right;">
+            <a href="{% url 'notifications:manual_action_detail' item.id %}" class="btn btn-outline btn-sm">View</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" style="text-align: center; padding: 32px; color: var(--text-muted);">
+            No manual actions match the selected filters.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if page_obj.has_other_pages %}
+  <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 16px;">
+    <span style="font-size: 13px; color: var(--text-secondary);">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <div style="display: flex; gap: 8px;">
+      {% if page_obj.has_previous %}
+      <a class="btn btn-outline btn-sm" href="?page={{ page_obj.previous_page_number }}&status={{ status_filter }}&action_type={{ type_filter }}&priority={{ priority_filter }}">Previous</a>
+      {% endif %}
+      {% if page_obj.has_next %}
+      <a class="btn btn-outline btn-sm" href="?page={{ page_obj.next_page_number }}&status={{ status_filter }}&action_type={{ type_filter }}&priority={{ priority_filter }}">Next</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

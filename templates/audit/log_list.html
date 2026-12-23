@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Audit Logs{% endblock %}
+{% block title %}Audit Logs — TCI Higher Life Center{% endblock %}
 {% block page_title %}Audit Logs{% endblock %}
+{% block breadcrumbs %}
+<span>TCI Higher Life Center</span> &rsaquo; <strong>Audit Logs</strong>
+{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -11,10 +14,10 @@
     gap: 12px;
     align-items: flex-end;
     margin-bottom: 20px;
-    background: #fff;
+    background: var(--surface);
     padding: 16px;
-    border-radius: 12px;
-    border: 1px solid var(--border-color, #D0D5DD);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border);
   }
   .audit-filters label {
     display: flex;
@@ -26,10 +29,11 @@
   }
   .audit-filters input, .audit-filters select {
     padding: 6px 10px;
-    border: 1px solid var(--border-color, #D0D5DD);
-    border-radius: 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
     font-size: 13px;
     font-family: inherit;
+    background: var(--white);
   }
   .audit-table td {
     font-size: 13px;

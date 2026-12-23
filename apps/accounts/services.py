@@ -13,6 +13,7 @@ from django.utils import timezone
 from apps.accounts.models import User, Role, Permission, UserRole, RolePermission, PasswordResetToken, AdminRecoverySession
 from apps.audit.models import AuditResult
 from apps.audit.services import AuditService
+from apps.core.utils.security import get_client_ip, increment_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ class AuthService:
         email = email.strip()
         user_candidate = User.objects.filter(email__iexact=email).first()
 
-        client_ip = request.META.get("REMOTE_ADDR", "unknown")
+        client_ip = get_client_ip(request)
         attempt_key = f"tci-login-fail:{client_ip}:{email.lower()}"
         failure_count = cache.get(attempt_key, 0)
         if failure_count >= 5:
@@ -56,12 +57,12 @@ class AuthService:
                     reason="Inactive user denied authentication",
                     result=AuditResult.FAILURE,
                 )
-                cache.set(attempt_key, failure_count + 1, timeout=900)
+                increment_rate_limit(attempt_key, timeout=900)
                 return None, "This account is inactive. Please contact the System Administrator."
 
             # Bad credentials: emit failure audit log without disclosing account existence
             entity_id = user_candidate.id if user_candidate else uuid.UUID("00000000-0000-0000-0000-000000000000")
-            cache.set(attempt_key, failure_count + 1, timeout=900)
+            increment_rate_limit(attempt_key, timeout=900)
             AuditService.log(
                 action="AUTH_LOGIN_FAILED",
                 entity_type="User",
@@ -245,6 +246,31 @@ class AdminRecoveryService:
                 entity_id=session.id,
                 result=AuditResult.FAILURE,
             )
+
+        recovery_phone = getattr(settings, "SYSTEM_ADMIN_RECOVERY_PHONE", "") or ""
+        if recovery_phone:
+            try:
+                from apps.notifications.providers.factory import get_sms_provider
+                sms_res = get_sms_provider().send_sms(
+                    recipient_phone=recovery_phone,
+                    message=f"TCI HLC Administrator Recovery Phone OTP: {phone_otp}. Expires in 15 minutes.",
+                )
+                if not sms_res.success:
+                    AuditService.log(
+                        action="ADMIN_RECOVERY_PHONE_SMS_FAILED",
+                        entity_type="AdminRecoverySession",
+                        entity_id=session.id,
+                        reason=sms_res.failure_reason or "SMS delivery failed",
+                        result=AuditResult.FAILURE,
+                    )
+            except Exception as exc:
+                AuditService.log(
+                    action="ADMIN_RECOVERY_PHONE_SMS_FAILED",
+                    entity_type="AdminRecoverySession",
+                    entity_id=session.id,
+                    reason=str(exc),
+                    result=AuditResult.FAILURE,
+                )
 
         if settings.DEBUG:
             logger.warning("LOCAL DEVELOPMENT ONLY — administrator Phone OTP: %s", phone_otp)

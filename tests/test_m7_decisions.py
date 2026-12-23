@@ -9,27 +9,28 @@ from apps.requisitions.notifications import dispatch
 from tests.test_m7_assignment import reviewer, pending
 
 
-def approver():
-    actor = reviewer('approver@example.com')
-    permission, _ = Permission.objects.get_or_create(code='requisition.approve', defaults={'name': 'Approve'})
+def approver(email='approver@example.com'):
+    actor = reviewer(email)
+    permission, _ = Permission.objects.get_or_create(code='admin', defaults={'name': 'Admin'})
     RolePermission.objects.create(role=actor.user_roles.first().role, permission=permission)
     return actor
 
 
 def test_approval_separate_amounts_and_retry(django_capture_on_commit_callbacks):
-    actor, req = approver(), pending()
-    StaffService.start_working(actor, req.pk)
+    first_admin = approver('approver1@example.com')
+    req = pending()
+    StaffService.start_working(first_admin, req.pk)
     with django_capture_on_commit_callbacks(execute=True):
-        result = StaffService.decide(actor, req.pk, 'APPROVED', amount='100')
+        result = StaffService.decide(first_admin, req.pk, 'APPROVED', amount='100')
     assert result.amount_requested == Decimal('120.50')
     assert result.approved_amount == Decimal('100')
     assert result.disbursed_amount == 0
     assert result.status == 'PENDING_DISBURSEMENT'
-    StaffService.decide(actor, req.pk, 'APPROVED', amount='100')
+    StaffService.decide(first_admin, req.pk, 'APPROVED', amount='100')
     assert req.approvals.count() == 1
     assert Notification.objects.filter(related_record_id=req.pk).count() == 1
     with pytest.raises(ValidationError):
-        StaffService.decide(actor, req.pk, 'REJECTED', reason='Changed mind')
+        StaffService.decide(first_admin, req.pk, 'REJECTED', reason='Changed mind')
 
 
 def test_rejection_reason_assignment_and_immutability():
@@ -47,11 +48,12 @@ def test_rejection_reason_assignment_and_immutability():
 
 
 def test_sms_exception_does_not_reverse_decision(django_capture_on_commit_callbacks):
-    actor, req = approver(), pending()
-    StaffService.start_working(actor, req.pk)
+    first_admin = approver('approver1@example.com')
+    req = pending()
+    StaffService.start_working(first_admin, req.pk)
     with patch('apps.notifications.services.get_sms_provider', side_effect=RuntimeError('offline')):
         with django_capture_on_commit_callbacks(execute=True):
-            StaffService.decide(actor, req.pk, 'APPROVED', amount='100')
+            StaffService.decide(first_admin, req.pk, 'APPROVED', amount='100')
     req.refresh_from_db()
     assert req.status == 'PENDING_DISBURSEMENT'
     item = Notification.objects.get(related_record_id=req.pk)
@@ -63,9 +65,10 @@ def test_sms_exception_does_not_reverse_decision(django_capture_on_commit_callba
 
 def test_exhausted_workflow_sms_creates_generic_manual_action():
     from apps.notifications.models import ManualAction
-    actor, req = approver(), pending()
-    StaffService.start_working(actor, req.pk)
-    StaffService.decide(actor, req.pk, 'APPROVED', amount='100')
+    first_admin = approver('approver1@example.com')
+    req = pending()
+    StaffService.start_working(first_admin, req.pk)
+    StaffService.decide(first_admin, req.pk, 'APPROVED', amount='100')
     item = Notification.objects.get(related_record_id=req.pk)
     with patch('apps.notifications.services.get_sms_provider', side_effect=RuntimeError('offline')):
         for _ in range(4):

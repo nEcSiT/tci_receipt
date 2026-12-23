@@ -380,3 +380,45 @@ def test_13_successful_contribution_recorded_when_sms_fails(seed_data, active_me
     # Notification status reflects the SMS failure
     notification = res["notification"]
     assert notification.status in [NotificationStatus.FAILED, NotificationStatus.RETRYING]
+
+
+def test_14_rich_text_paragraph_sms_template_normalization_and_ui(seed_data, system_admin):
+    """14. SMS template form supports rich text paragraphs and normalizes HTML blocks to multi-paragraph SMS text."""
+    from django.urls import reverse
+    from apps.notifications.forms import NotificationTemplateForm
+
+    client = Client()
+    client.force_login(system_admin)
+
+    # Rich text editor UI renders with paragraph controls
+    resp_get = client.get(reverse("notifications:template_create"))
+    assert resp_get.status_code == 200
+    html = resp_get.content.decode()
+    assert 'id="smsRichEditor"' in html
+    assert "insertNewParagraph()" in html
+    assert "New Paragraph" in html
+
+    # Submitting rich-text HTML paragraphs converts cleanly to multi-paragraph SMS text without raw HTML tags
+    rich_html = (
+        "<p>Dear {first_name},</p>"
+        "<p>Thank you for your <strong>{contribution_type}</strong> of {amount} {currency}.</p>"
+        "<ul><li>Receipt: {receipt_number}</li><li>Date: {date}</li></ul>"
+        "<p>God bless you!</p>"
+    )
+    form = NotificationTemplateForm(data={
+        "name": "Rich Paragraph Tithe",
+        "notification_type": NotificationType.THANK_YOU,
+        "template_body": rich_html,
+        "is_active": True,
+    })
+    assert form.is_valid(), form.errors
+    cleaned = form.cleaned_data["template_body"]
+    assert "<p>" not in cleaned and "<strong>" not in cleaned
+    assert "\n\n" in cleaned
+    assert "*{contribution_type}*" in cleaned
+    assert "• Receipt: {receipt_number}" in cleaned
+
+    rendered, is_valid, err = NotificationTemplateService.render_preview(cleaned)
+    assert is_valid and not err
+    assert rendered.startswith("Dear Kofi,\n\nThank you for your *Tithe* of 100.00 GHS.")
+    assert rendered.endswith("God bless you!")

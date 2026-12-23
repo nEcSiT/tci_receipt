@@ -15,6 +15,7 @@
     <p style="font-size: 14px; color: var(--text-secondary);">Manage permanent member profiles, verified contact phone numbers, and giving history.</p>
   </div>
   <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.create" or user|has_perm:"member.edit" %}
     <a href="{% url 'members:temporary_list' %}" class="btn btn-outline" style="position: relative;">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       Temporary Contributors
@@ -22,6 +23,8 @@
       <span class="badge badge-warning" style="margin-left: 6px;">{{ unverified_tc_count }}</span>
       {% endif %}
     </a>
+    {% endif %}
+    {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.edit" %}
     <a href="{% url 'members:linking_request_list' %}" class="btn btn-outline">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
       Linking Requests
@@ -29,13 +32,16 @@
       <span class="badge badge-warning" style="margin-left: 6px;">{{ pending_linking_count }}</span>
       {% endif %}
     </a>
+    {% endif %}
+    {% if is_system_administrator or user|has_perm:"member.view" or user|has_perm:"member.merge.request" or user|has_perm:"member.merge.approve" %}
     <a href="{% url 'members:merge_list' %}" class="btn btn-outline">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
       Merge Requests
       {% if pending_merges_count > 0 %}
-      <span class="badge badge-danger" style="margin-left: 6px;">{{ pending_merges_count }}</span>
+      <span class="badge badge-error" style="margin-left: 6px;">{{ pending_merges_count }}</span>
       {% endif %}
     </a>
+    {% endif %}
     {% if is_system_administrator or user|has_perm:"member.create" %}
     <a href="{% url 'members:member_import' %}" class="btn btn-outline">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
