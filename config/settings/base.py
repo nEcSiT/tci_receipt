@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "anymail",
     # Domain apps (modular monolith)
     "apps.core.apps.CoreConfig",
     "apps.accounts.apps.AccountsConfig",
@@ -190,6 +191,9 @@ EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@tcihlc.org")
+ANYMAIL = {
+    "BREVO_API_KEY": env("BREVO_API_KEY", default=""),
+}
 
 # Arkesel SMS Provider Configuration (used when SMS_PROVIDER_BACKEND=apps.notifications.providers.arkesel.ArkeselSmsProvider)
 ARKESEL_API_KEY = env("ARKESEL_API_KEY", default="")
