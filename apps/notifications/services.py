@@ -675,6 +675,108 @@ class NotificationService:
 
         return notification
 
+    @classmethod
+    def apply_delivery_report(
+        cls,
+        provider_reference: str,
+        raw_status: str,
+        mapped_status: str,
+        provider: str = "ARKESEL",
+        webhook_id: Optional[str] = None,
+        raw_payload: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Optional[Notification], str]:
+        """
+        Applies an authenticated delivery report callback from an SMS provider.
+        Never downgrades a DELIVERED notification back to SENT or FAILED.
+        Returns (notification_or_none, outcome_code).
+        """
+        ref = (provider_reference or "").strip()
+        if not ref:
+            return None, "MISSING_REFERENCE"
+
+        notification = Notification.objects.filter(provider_reference=ref).order_by("-created_at").first()
+        if not notification:
+            logger.info("%s delivery report for unknown reference %s (%s)", provider, ref, raw_status)
+            return None, "NOT_FOUND"
+
+        now = timezone.now()
+        previous_status = notification.status
+
+        # Never downgrade an already DELIVERED message on late/out-of-order callbacks.
+        if previous_status == NotificationStatus.DELIVERED and mapped_status != NotificationStatus.DELIVERED:
+            return notification, "IGNORED_ALREADY_DELIVERED"
+
+        # Record the delivery report event in attempt history without incrementing send attempt_count.
+        response_data = dict(raw_payload or {})
+        response_data.setdefault("source", f"{provider}_WEBHOOK")
+        response_data.setdefault("provider_status", raw_status)
+        if webhook_id:
+            response_data["webhook_id"] = webhook_id
+
+        NotificationAttempt.objects.create(
+            notification=notification,
+            attempt_number=max(notification.attempt_count, 1),
+            provider_reference=ref,
+            provider_response=response_data,
+            status=mapped_status,
+            failure_code=raw_status.strip().upper() if mapped_status == NotificationStatus.FAILED else None,
+            failure_reason=(
+                f"{provider} delivery report: {raw_status.strip().upper()}"
+                if mapped_status == NotificationStatus.FAILED
+                else None
+            ),
+        )
+
+        update_fields = ["status", "updated_at"]
+        if mapped_status == NotificationStatus.DELIVERED:
+            notification.status = NotificationStatus.DELIVERED
+            notification.delivered_at = notification.delivered_at or now
+            notification.failure_reason = None
+            update_fields.extend(["delivered_at", "failure_reason"])
+        elif mapped_status == NotificationStatus.SENT:
+            # Keep existing SENT/FAILED state if already FAILED? Only upgrade PENDING/SENDING -> SENT.
+            if previous_status in (NotificationStatus.PENDING, NotificationStatus.SENDING):
+                notification.status = NotificationStatus.SENT
+                notification.sent_at = notification.sent_at or now
+                update_fields.append("sent_at")
+            else:
+                return notification, "RECORDED_NO_TRANSITION"
+        elif mapped_status == NotificationStatus.FAILED:
+            notification.status = NotificationStatus.FAILED
+            notification.failure_reason = f"{provider} delivery report: {raw_status.strip().upper()}"
+            update_fields.append("failure_reason")
+
+        notification.save(update_fields=update_fields)
+
+        if notification.related_record_type == "Receipt":
+            from apps.receipts.models import ReceiptDeliveryRecord
+            delivery = ReceiptDeliveryRecord.objects.filter(
+                receipt_id=notification.related_record_id,
+                recipient_phone=notification.recipient_phone,
+            ).order_by("-created_at").first()
+            if delivery:
+                delivery.status = notification.status
+                delivery.delivered_at = notification.delivered_at
+                delivery.failure_reason = notification.failure_reason
+                delivery.save(update_fields=["status", "delivered_at", "failure_reason", "updated_at"])
+
+        AuditService.log(
+            action="NOTIFICATION_DELIVERY_REPORT",
+            entity_type="Notification",
+            entity_id=notification.id,
+            new_values={
+                "provider": provider,
+                "provider_reference": ref,
+                "provider_status": raw_status.strip().upper(),
+                "previous_status": previous_status,
+                "status": notification.status,
+                "webhook_id": webhook_id or "",
+            },
+            result=AuditResult.SUCCESS if notification.status == NotificationStatus.DELIVERED else AuditResult.FAILURE
+            if notification.status == NotificationStatus.FAILED else AuditResult.SUCCESS,
+        )
+        return notification, "UPDATED"
+
 
 class NotificationRetryService:
     """
@@ -853,7 +955,111 @@ class NotificationRetryService:
                 action.id,
             )
 
+            cls._send_admin_alert_email(action, notification, actor=actor)
+            cls._send_receipt_email_fallback(notification, actor=actor)
+
         return action
+
+    @classmethod
+    def _send_admin_alert_email(
+        cls,
+        action: ManualAction,
+        notification: Notification,
+        actor: Optional[User] = None,
+    ) -> None:
+        """
+        Emails the System Administrator when an outbound SMS fails and escalates
+        to a ManualAction. Never raises so escalation always completes.
+        """
+        from django.conf import settings
+        from django.core.mail import send_mail
+        from apps.accounts.models import Role, UserRole
+
+        recipients: List[str] = []
+        admin_role = Role.objects.filter(name=Role.SYSTEM_ADMINISTRATOR).first()
+        admin_assignment = UserRole.objects.filter(role=admin_role).select_related("user").first() if admin_role else None
+        if admin_assignment and admin_assignment.user.email:
+            recipients.append(admin_assignment.user.email.strip())
+
+        recovery_email = (getattr(settings, "SYSTEM_ADMIN_RECOVERY_EMAIL", "") or "").strip()
+        if recovery_email and recovery_email.lower() not in {r.lower() for r in recipients}:
+            recipients.append(recovery_email)
+
+        if not recipients:
+            return
+
+        public_base = (getattr(settings, "PUBLIC_APP_URL", "") or "").rstrip("/")
+        action_url = f"{public_base}/notifications/manual-actions/{action.id}/" if public_base else f"/notifications/manual-actions/{action.id}/"
+
+        try:
+            send_mail(
+                subject="TCI HLC Alert — SMS Delivery Escalated (Manual Action Required)",
+                message=(
+                    "An outbound SMS notification failed after maximum retry attempts and requires review.\n\n"
+                    f"Notification Type: {notification.notification_type}\n"
+                    f"Recipient Phone: {notification.recipient_phone}\n"
+                    f"Attempts: {notification.attempt_count}\n"
+                    f"Failure Reason: {notification.failure_reason or 'Unknown'}\n"
+                    f"Related Record: {notification.related_record_type or 'n/a'} ({notification.related_record_id or 'n/a'})\n\n"
+                    f"Review Manual Action: {action_url}"
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=recipients,
+                fail_silently=False,
+            )
+            AuditService.log(
+                action="ADMIN_ALERT_EMAIL_SENT",
+                entity_type="ManualAction",
+                entity_id=action.id,
+                user=actor,
+                new_values={"recipients": recipients, "notification_id": str(notification.id)},
+                result=AuditResult.SUCCESS,
+            )
+        except Exception as exc:
+            logger.warning("Failed to send admin alert email for ManualAction %s: %s", action.id, exc)
+            AuditService.log(
+                action="ADMIN_ALERT_EMAIL_FAILED",
+                entity_type="ManualAction",
+                entity_id=action.id,
+                user=actor,
+                reason=str(exc),
+                new_values={"recipients": recipients, "notification_id": str(notification.id)},
+                result=AuditResult.FAILURE,
+            )
+
+    @classmethod
+    def _send_receipt_email_fallback(
+        cls,
+        notification: Notification,
+        actor: Optional[User] = None,
+    ) -> None:
+        """
+        Triggers receipt email copy fallback when a receipt or thank-you SMS escalates.
+        Leaves requisition notifications strictly phone/SMS-only.
+        """
+        if notification.related_record_type not in ("Receipt", "Contribution") or not notification.related_record_id:
+            return
+
+        from apps.receipts.models import Receipt
+        from apps.receipts.services import ReceiptService
+
+        receipt = None
+        if notification.related_record_type == "Receipt":
+            receipt = Receipt.objects.select_related("contribution__member", "contribution__contribution_type").filter(
+                id=notification.related_record_id
+            ).first()
+        elif notification.related_record_type == "Contribution":
+            receipt = Receipt.objects.select_related("contribution__member", "contribution__contribution_type").filter(
+                contribution_id=notification.related_record_id
+            ).first()
+
+        if receipt:
+            ReceiptService.send_receipt_email_fallback(
+                receipt=receipt,
+                message=notification.message,
+                actor=actor,
+                reason=notification.failure_reason or "SMS delivery failed",
+            )
 
     @classmethod
     def retry_all_failed_notifications(

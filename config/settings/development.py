@@ -4,8 +4,8 @@ from .base import *
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
 
-# Local development: password-reset emails are printed to the Django console.
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+# Local development: default to console email backend unless EMAIL_BACKEND is explicitly configured.
+EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
 
 # Cache: use Redis when explicitly enabled (e.g., Docker Compose multi-worker dev),
 # otherwise fall back to LocMemCache for local dev and pytest without a Redis daemon.

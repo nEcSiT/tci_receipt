@@ -27,4 +27,5 @@ urlpatterns = [
     path("users/<uuid:user_id>/", views.UserDetailView.as_view(), name="user_detail"),
     path("users/<uuid:user_id>/edit/", views.UserEditView.as_view(), name="user_edit"),
     path("users/<uuid:user_id>/toggle-status/", views.UserToggleStatusView.as_view(), name="user_toggle_status"),
+    path("users/<uuid:user_id>/send-invite/", views.UserSendInviteView.as_view(), name="user_send_invite"),
 ]

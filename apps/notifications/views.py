@@ -1,6 +1,9 @@
 import json
+import logging
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q
@@ -25,7 +28,13 @@ from apps.notifications.models import (
     NotificationTemplate,
     NotificationType,
 )
-from apps.notifications.services import NotificationTemplateService
+from apps.notifications.providers.arkesel import (
+    map_arkesel_delivery_status,
+    verify_arkesel_webhook_signature,
+)
+from apps.notifications.services import NotificationService, NotificationTemplateService
+
+logger = logging.getLogger(__name__)
 
 
 def check_manual_action_permission(user) -> bool:
@@ -586,3 +595,68 @@ class ManualActionResolveView(LoginRequiredMixin, View):
         )
         messages.success(request, "Manual action marked as resolved.")
         return redirect("notifications:manual_action_detail", action_id=action.id)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class ArkeselWebhookView(View):
+    """
+    Receives signed Arkesel SMS delivery report callbacks.
+    Verifies HMAC-SHA256 signature and timestamp freshness before updating status.
+    """
+
+    DEDUPE_TTL_SECONDS = 86400  # 24 hours
+
+    def _handle(self, request):
+        query_params = request.GET.dict()
+        timestamp_header = request.headers.get("X-Arkesel-Webhook-Timestamp")
+        signature_header = request.headers.get("X-Arkesel-Webhook-Signature")
+        webhook_id = (request.headers.get("X-Arkesel-Webhook-Id") or "").strip()
+
+        valid, reason = verify_arkesel_webhook_signature(
+            query_params=query_params,
+            timestamp_header=timestamp_header,
+            signature_header=signature_header,
+            secret=getattr(settings, "ARKESEL_WEBHOOK_SECRET", ""),
+        )
+        if not valid:
+            logger.warning("Rejected Arkesel webhook: %s", reason)
+            status_code = 503 if "not configured" in reason.lower() else 401
+            return JsonResponse({"error": reason}, status=status_code)
+
+        sms_id = (query_params.get("sms_id") or "").strip()
+        raw_status = (query_params.get("status") or "").strip()
+        if not sms_id or not raw_status:
+            return JsonResponse({"error": "Missing sms_id or status parameter."}, status=400)
+
+        if webhook_id:
+            dedupe_key = f"arkesel-webhook:{webhook_id}"
+            if not cache.add(dedupe_key, "1", timeout=self.DEDUPE_TTL_SECONDS):
+                return JsonResponse({"status": "duplicate"}, status=200)
+
+        mapped_status = map_arkesel_delivery_status(raw_status)
+        if not mapped_status:
+            logger.info("Ignored unrecognized Arkesel status '%s' for sms_id=%s", raw_status, sms_id)
+            return JsonResponse({"status": "ignored", "provider_status": raw_status}, status=200)
+
+        notification, outcome = NotificationService.apply_delivery_report(
+            provider_reference=sms_id,
+            raw_status=raw_status,
+            mapped_status=mapped_status,
+            provider="ARKESEL",
+            webhook_id=webhook_id or None,
+            raw_payload=query_params,
+        )
+        return JsonResponse(
+            {
+                "status": outcome.lower(),
+                "notification_id": str(notification.id) if notification else None,
+                "notification_status": notification.status if notification else None,
+            },
+            status=200,
+        )
+
+    def get(self, request, *args, **kwargs):
+        return self._handle(request)
+
+    def post(self, request, *args, **kwargs):
+        return self._handle(request)

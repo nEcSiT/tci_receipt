@@ -15,4 +15,5 @@ urlpatterns = [
     path("templates/<uuid:template_id>/edit/", views.NotificationTemplateUpdateView.as_view(), name="template_edit"),
     path("templates/<uuid:template_id>/toggle/", views.NotificationTemplateToggleActiveView.as_view(), name="template_toggle_active"),
     path("templates/preview/", views.NotificationTemplatePreviewApiView.as_view(), name="template_preview"),
+    path("webhooks/arkesel/", views.ArkeselWebhookView.as_view(), name="arkesel_webhook"),
 ]

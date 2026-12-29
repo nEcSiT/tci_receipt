@@ -181,6 +181,25 @@ STORAGE_DIR = MEDIA_ROOT
 PAYMENT_PROVIDER_BACKEND = env("PAYMENT_PROVIDER_BACKEND")
 SMS_PROVIDER_BACKEND = env("SMS_PROVIDER_BACKEND")
 
+# Outbound Email / SMTP Configuration (defaults overridden per environment)
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=15)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@tcihlc.org")
+
+# Arkesel SMS Provider Configuration (used when SMS_PROVIDER_BACKEND=apps.notifications.providers.arkesel.ArkeselSmsProvider)
+ARKESEL_API_KEY = env("ARKESEL_API_KEY", default="")
+ARKESEL_SENDER_ID = env("ARKESEL_SENDER_ID", default="")
+ARKESEL_API_URL = env("ARKESEL_API_URL", default="https://sms.arkesel.com/api/v2/sms/send")
+ARKESEL_SANDBOX = env.bool("ARKESEL_SANDBOX", default=False)
+ARKESEL_TIMEOUT_SECONDS = env.int("ARKESEL_TIMEOUT_SECONDS", default=15)
+ARKESEL_WEBHOOK_SECRET = env("ARKESEL_WEBHOOK_SECRET", default="")
+ARKESEL_CALLBACK_URL = env("ARKESEL_CALLBACK_URL", default="")
+
 # Church Merchant Configuration
 CHURCH_MERCHANT_NUMBERS = env("CHURCH_MERCHANT_NUMBERS")
 PAYMENT_WEBHOOK_SECRET = env("PAYMENT_WEBHOOK_SECRET")

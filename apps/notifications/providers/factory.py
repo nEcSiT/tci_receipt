@@ -19,10 +19,10 @@ def get_sms_provider(new_instance: bool = False) -> SmsProvider:
         settings,
         "SMS_PROVIDER_BACKEND",
         "apps.notifications.providers.mock.MockSmsProvider",
-    )
+    ).strip()
     module_name, class_name = backend_path.rsplit(".", 1)
-    module = importlib.import_module(module_name)
-    provider_class = getattr(module, class_name)
+    module = importlib.import_module(module_name.strip())
+    provider_class = getattr(module, class_name.strip())
     instance = provider_class()
     if not new_instance:
         _DEFAULT_SMS_PROVIDER = instance

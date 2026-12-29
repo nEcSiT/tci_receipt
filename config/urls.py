@@ -33,6 +33,7 @@ urlpatterns = [
     path("users/<uuid:user_id>/", account_views.UserDetailView.as_view(), name="user_detail"),
     path("users/<uuid:user_id>/edit/", account_views.UserEditView.as_view(), name="user_edit"),
     path("users/<uuid:user_id>/toggle-status/", account_views.UserToggleStatusView.as_view(), name="user_toggle_status"),
+    path("users/<uuid:user_id>/send-invite/", account_views.UserSendInviteView.as_view(), name="user_send_invite"),
     path("roles/", account_views.RoleListView.as_view(), name="role_list"),
     path("roles/<uuid:role_id>/permissions/", account_views.RolePermissionUpdateView.as_view(), name="role_permission_update"),
 

@@ -89,7 +89,7 @@ class AuthService:
         user.save(update_fields=["last_login_at"])
 
         if remember_me:
-            request.session.set_expiry(1209600)  # 2 weeks
+            request.session.set_expiry(86400)  # 24 hours
         else:
             request.session.set_expiry(0)  # Browser close
 
@@ -231,12 +231,13 @@ class AdminRecoveryService:
             expires_at=expires_at,
         )
 
+        recovery_email = (getattr(settings, "SYSTEM_ADMIN_RECOVERY_EMAIL", "") or "").strip() or admin_user.email
         try:
             send_mail(
                 subject="TCI HLC — Administrator Recovery OTP",
                 message=f"Your administrator recovery Email OTP is {email_otp}. It expires in 15 minutes.",
                 from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[admin_user.email],
+                recipient_list=[recovery_email],
                 fail_silently=False,
             )
         except Exception:
@@ -447,6 +448,80 @@ class RolePermissionService:
 class UserService:
     """Service handling System User creation, role assignment, and lifecycle management."""
 
+    INVITE_EXPIRY_HOURS = 48
+
+    @classmethod
+    def send_invite_email(
+        cls,
+        user: User,
+        role_name: str | None = None,
+        actor: User | None = None,
+        reset_url_base: str | None = None,
+        login_url: str | None = None,
+    ) -> tuple[bool, str | None]:
+        """
+        Generates a 48-hour single-use setup token and emails a welcome/invite link
+        so the user can choose their own password without manual password sharing.
+        Never emails a plaintext password.
+        """
+        if not user.is_active:
+            return False, "Cannot send an invite email to an inactive user."
+
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        expires_at = timezone.now() + datetime.timedelta(hours=cls.INVITE_EXPIRY_HOURS)
+
+        PasswordResetToken.objects.create(
+            user=user,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+
+        public_base = (getattr(settings, "PUBLIC_APP_URL", "") or "").rstrip("/")
+        setup_base = reset_url_base or f"{public_base}/password-reset/confirm/"
+        setup_url = f"{setup_base}{raw_token}/"
+        portal_login_url = login_url or f"{public_base}/login/"
+        role_label = role_name or (user.user_roles.first().role.name if user.user_roles.exists() else "System User")
+
+        try:
+            send_mail(
+                subject="Welcome to TCI HLC Finance — Set Up Your Account",
+                message=(
+                    f"Hello {user.first_name},\n\n"
+                    "An account has been created for you on the TCI Higher Life Center Finance System.\n\n"
+                    f"Login Email: {user.email}\n"
+                    f"Assigned Role: {role_label}\n\n"
+                    f"Please set your password using this one-time link (valid for {cls.INVITE_EXPIRY_HOURS} hours):\n"
+                    f"{setup_url}\n\n"
+                    f"After setting your password, you can sign in anytime at:\n"
+                    f"{portal_login_url}\n\n"
+                    "If you were not expecting this email, please contact the System Administrator."
+                ),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[user.email],
+                fail_silently=False,
+            )
+            AuditService.log(
+                action="USER_INVITE_EMAIL_SENT",
+                entity_type="User",
+                entity_id=user.id,
+                user=actor,
+                new_values={"email": user.email, "role": role_label},
+                result=AuditResult.SUCCESS,
+            )
+            return True, raw_token
+        except Exception as exc:
+            logger.warning("Failed to send welcome/invite email to %s: %s", user.email, exc)
+            AuditService.log(
+                action="USER_INVITE_EMAIL_FAILED",
+                entity_type="User",
+                entity_id=user.id,
+                user=actor,
+                reason=str(exc),
+                result=AuditResult.FAILURE,
+            )
+            return False, str(exc)
+
     @classmethod
     def create_system_user(
         cls,
@@ -457,6 +532,9 @@ class UserService:
         role_name: str,
         initial_password: str | None = None,
         permission_codes: list[str] | None = None,
+        send_invite: bool = False,
+        reset_url_base: str | None = None,
+        login_url: str | None = None,
     ) -> User:
         role = Role.objects.filter(name=role_name, is_active=True).first()
         if not role:
@@ -470,7 +548,7 @@ class UserService:
 
         email = email.strip()
 
-        password = initial_password or secrets.token_urlsafe(16)
+        password = initial_password or secrets.token_urlsafe(32)
         user = User.objects.create_user(
             email=email,
             password=password,
@@ -494,6 +572,14 @@ class UserService:
             },
             result=AuditResult.SUCCESS,
         )
+        if send_invite:
+            cls.send_invite_email(
+                user=user,
+                role_name=role.name,
+                actor=creator,
+                reset_url_base=reset_url_base,
+                login_url=login_url,
+            )
         return user
 
     @classmethod

@@ -27,6 +27,14 @@
           {% else %}
             <span class="badge badge-error">Inactive</span>
           {% endif %}
+          {% if target_user.is_active and not target_user.is_system_administrator %}
+          <form method="post" action="{% url 'accounts:user_send_invite' user_id=target_user.id %}" style="margin: 0;">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline btn-sm">
+              Resend Invite
+            </button>
+          </form>
+          {% endif %}
           <a href="{% url 'accounts:user_edit' user_id=target_user.id %}" class="btn btn-outline btn-sm">
             Edit
           </a>

@@ -135,6 +135,11 @@ class ReceiptDeliveryService:
                 last_attempt_at=timezone.now(),
                 failure_reason="No valid recipient phone number associated with contributor record.",
             )
+            ReceiptService.send_receipt_email_fallback(
+                receipt=receipt,
+                secure_link=secure_link,
+                reason="No phone number on file",
+            )
             return delivery
 
         try:
@@ -178,6 +183,13 @@ class ReceiptDeliveryService:
             )
 
             logger.info("Automatic receipt %s dispatched to %s", receipt.receipt_number, phone)
+            if notification.status in (NotificationStatus.FAILED, NotificationStatus.MANUAL_ACTION_REQUIRED):
+                ReceiptService.send_receipt_email_fallback(
+                    receipt=receipt,
+                    message=message,
+                    secure_link=secure_link,
+                    reason=notification.failure_reason or "SMS delivery failed",
+                )
             return delivery
 
         except Exception as e:
@@ -191,6 +203,11 @@ class ReceiptDeliveryService:
                 attempt_count=1,
                 last_attempt_at=timezone.now(),
                 failure_reason=str(e),
+            )
+            ReceiptService.send_receipt_email_fallback(
+                receipt=receipt,
+                secure_link=secure_link,
+                reason=str(e),
             )
             return delivery
 
@@ -425,6 +442,13 @@ class ReceiptService:
                         "Manual thank-you SMS delivery failed for contribution %s: %s",
                         contribution.contribution_number,
                         fail_reason,
+                    )
+                    cls.send_receipt_email_fallback(
+                        receipt=receipt,
+                        message=message,
+                        secure_link=secure_link,
+                        actor=actor,
+                        reason=fail_reason,
                     )
                     return notification
             except IntegrityError:
@@ -723,6 +747,98 @@ class ReceiptService:
             "reference_number": receipt.contribution.reference_number,
             "message": "This is a valid official receipt issued by TCI Higher Life Center.",
         }
+
+    @classmethod
+    def send_receipt_email_fallback(
+        cls,
+        receipt: Receipt,
+        message: str | None = None,
+        secure_link: str | None = None,
+        actor: User | None = None,
+        reason: str = "SMS unavailable",
+    ) -> bool:
+        """
+        Sends an official receipt copy by email when the member has an email address
+        and SMS cannot be delivered (missing/invalid phone or SMS failure).
+        Deduplicated via audit history so retries never send duplicate receipt emails.
+        Never includes contributor phone numbers in the receipt email.
+        """
+        contribution = receipt.contribution
+        member = contribution.member
+        recipient_email = (getattr(member, "email", "") or "").strip() if member else ""
+        if not recipient_email:
+            return False
+
+        from apps.audit.models import AuditLog
+        if AuditLog.objects.filter(
+            action="RECEIPT_EMAIL_SENT",
+            entity_type="Receipt",
+            entity_id=receipt.id,
+        ).exists():
+            return False
+
+        from django.core.mail import send_mail
+
+        link = secure_link or cls.build_short_access_url(receipt)
+        first_name = (member.first_name or "Beloved").strip()
+        date_str = contribution.contribution_date.strftime("%d %b %Y")
+        body_lines = [
+            f"Dear {first_name},",
+            "",
+            "Thank you for your contribution to TCI Higher Life Center.",
+            "",
+            f"Receipt Number: {receipt.receipt_number}",
+            f"Contribution Type: {contribution.contribution_type.name}",
+            f"Amount: {contribution.amount:.2f} {contribution.currency}",
+            f"Date: {date_str}",
+            "",
+            f"View or download your official receipt: {link}",
+        ]
+        if message:
+            body_lines.extend(["", "---", message])
+        body_lines.extend(["", "God bless you abundantly!", "TCI Higher Life Center"])
+
+        try:
+            send_mail(
+                subject=f"TCI HLC — Official Receipt {receipt.receipt_number}",
+                message="\n".join(body_lines),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[recipient_email],
+                fail_silently=False,
+            )
+            AuditService.log(
+                action="RECEIPT_EMAIL_SENT",
+                entity_type="Receipt",
+                entity_id=receipt.id,
+                user=actor,
+                new_values={
+                    "receipt_number": receipt.receipt_number,
+                    "recipient_email": recipient_email,
+                    "reason": reason,
+                },
+                result=AuditResult.SUCCESS,
+            )
+            return True
+        except Exception as exc:
+            logger.warning(
+                "Failed to send receipt email fallback for %s to %s: %s",
+                receipt.receipt_number,
+                recipient_email,
+                exc,
+            )
+            AuditService.log(
+                action="RECEIPT_EMAIL_FAILED",
+                entity_type="Receipt",
+                entity_id=receipt.id,
+                user=actor,
+                reason=str(exc),
+                new_values={
+                    "receipt_number": receipt.receipt_number,
+                    "recipient_email": recipient_email,
+                },
+                result=AuditResult.FAILURE,
+            )
+            return False
 
     @classmethod
     def generate_secure_access_token(cls, receipt: Receipt) -> str:

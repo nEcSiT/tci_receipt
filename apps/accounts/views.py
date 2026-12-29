@@ -376,6 +376,9 @@ class UserCreateView(View):
         last_name = request.POST.get("last_name", "").strip()
         role_name = request.POST.get("role_name", "").strip()
         initial_password = request.POST.get("password", "").strip() or None
+        send_invite = request.POST.get("send_invite") == "on"
+        reset_url_base = request.build_absolute_uri("/password-reset/confirm/")
+        login_url = request.build_absolute_uri("/login/")
 
         try:
             if initial_password:
@@ -392,8 +395,28 @@ class UserCreateView(View):
                 last_name=last_name,
                 role_name=role_name,
                 initial_password=initial_password,
+                send_invite=False,
             )
-            messages.success(request, f"System User '{user.full_name}' was created successfully.")
+            if send_invite:
+                invite_ok, invite_err = UserService.send_invite_email(
+                    user=user,
+                    role_name=role_name,
+                    actor=request.user,
+                    reset_url_base=reset_url_base,
+                    login_url=login_url,
+                )
+                if invite_ok:
+                    messages.success(
+                        request,
+                        f"System User '{user.full_name}' was created and a welcome setup email was sent to {user.email}.",
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        f"System User '{user.full_name}' was created, but the welcome email could not be sent ({invite_err}). You can resend it from the user's profile.",
+                    )
+            else:
+                messages.success(request, f"System User '{user.full_name}' was created successfully.")
             return redirect("accounts:user_list")
         except (ValidationError, Exception) as e:
             roles = Role.objects.filter(is_active=True).exclude(name__in=[Role.SYSTEM_ADMINISTRATOR, Role.SYSTEM_USER])
@@ -497,3 +520,30 @@ class UserToggleStatusView(View):
             messages.error(request, str(e))
 
         return redirect("accounts:user_list")
+
+
+class UserSendInviteView(View):
+    """Resends a welcome/setup email with a 48-hour single-use password link."""
+
+    def post(self, request, user_id):
+        if not request.user.is_authenticated:
+            return redirect(f"/login/?next={request.path}")
+        if not (request.user.is_system_administrator or request.user.has_permission("user.manage")):
+            raise PermissionDenied("You do not have permission to send user invites.")
+
+        target_user = get_object_or_404(User, id=user_id)
+        if target_user.is_system_administrator:
+            messages.error(request, "Cannot send a staff invite email to the System Administrator account.")
+            return redirect("accounts:user_detail", user_id=target_user.id)
+
+        ok, err = UserService.send_invite_email(
+            user=target_user,
+            actor=request.user,
+            reset_url_base=request.build_absolute_uri("/password-reset/confirm/"),
+            login_url=request.build_absolute_uri("/login/"),
+        )
+        if ok:
+            messages.success(request, f"Welcome setup email sent to {target_user.email}.")
+        else:
+            messages.error(request, f"Could not send welcome email: {err}")
+        return redirect("accounts:user_detail", user_id=target_user.id)

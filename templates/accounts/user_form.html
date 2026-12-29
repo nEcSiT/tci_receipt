@@ -71,9 +71,19 @@
       </div>
       {% endif %}
       <div class="form-group">
+        <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px; font-weight: 500;">
+          <input type="checkbox" id="id_send_invite" name="send_invite" style="margin-top: 3px;" {% if not form_data or form_data.send_invite %}checked{% endif %}>
+          <span>
+            Send welcome email with a secure setup link
+            <span class="form-helper" style="display: block; margin-top: 2px;">Emails the user a one-time link (valid for 48 hours) to choose their own password. No password is ever sent by email.</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="form-group">
         <label class="form-label" for="id_password">Initial Password (Optional)</label>
-        <input type="password" id="id_password" name="password" class="form-control" placeholder="Leave blank to generate secure temporary password">
-        <div class="form-helper">If left blank, a secure password will be automatically assigned.</div>
+        <input type="password" id="id_password" name="password" class="form-control" placeholder="Leave blank to let the user set their own via email">
+        <div class="form-helper">Leave blank when sending a welcome email so you don't have to share passwords manually.</div>
       </div>
       {% endif %}
 
