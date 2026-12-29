@@ -55,17 +55,74 @@ def _build_requisition_short_url(req):
 
 
 def queue_disbursement(req, disbursement, actor):
-    ref = f' Ref: {disbursement.transaction_reference}.' if disbursement.transaction_reference else ''
+    from .models import DisbursementMethod
+
     short_url = _build_requisition_short_url(req)
-    link_part = f' Submit receipt/proof of payment after use: {short_url}' if short_url else ''
-    message = (
-        f'{req.requisition_number} disbursed: GHS {disbursement.amount:.2f} '
-        f'via {disbursement.get_method_display()} to {disbursement.recipient_name}.{ref}{link_part}'
-    )
+    if disbursement.method == DisbursementMethod.CASH:
+        collector = (disbursement.cash_collector_name or '').strip()
+        if not collector and disbursement.processed_by_id:
+            collector = (disbursement.processed_by.full_name or disbursement.processed_by.email or '').strip()
+        if collector:
+            phone_part = f' ({disbursement.cash_collector_phone})' if disbursement.cash_collector_phone else ''
+            location_part = f' at {disbursement.collection_location}' if disbursement.collection_location else ''
+            pickup_part = f' Please collect the cash from {collector}{phone_part}{location_part}.'
+        else:
+            pickup_part = ' Please contact the finance office to collect the cash.'
+        link_part = f' After use, upload receipt/proof here: {short_url}' if short_url else ''
+        message = (
+            f'{req.requisition_number}: GHS {disbursement.amount:.2f} cash is ready for collection.'
+            f'{pickup_part}{link_part}'
+        )
+    elif disbursement.method in (DisbursementMethod.MOBILE_MONEY, DisbursementMethod.BANK_TRANSFER):
+        ref = f' Ref: {disbursement.transaction_reference}.' if disbursement.transaction_reference else ''
+        link_part = f' After use, upload receipt/proof here: {short_url}' if short_url else ''
+        message = (
+            f'{req.requisition_number}: GHS {disbursement.amount:.2f} has been sent directly '
+            f'via {disbursement.get_method_display()} to {disbursement.recipient_name}.{ref}{link_part}'
+        )
+    else:
+        ref = f' Ref: {disbursement.transaction_reference}.' if disbursement.transaction_reference else ''
+        link_part = f' Submit receipt/proof of payment after use: {short_url}' if short_url else ''
+        message = (
+            f'{req.requisition_number} disbursed: GHS {disbursement.amount:.2f} '
+            f'via {disbursement.get_method_display()} to {disbursement.recipient_name}.{ref}{link_part}'
+        )
     item = Notification.objects.create(
         notification_type='REQUISITION_DISBURSED',
         recipient_phone=disbursement.recipient_phone or req.requester_phone,
         recipient_name=disbursement.recipient_name or req.requester_name,
+        related_record_type='Requisition',
+        related_record_id=req.pk,
+        message=message,
+        status=NotificationStatus.PENDING,
+    )
+    transaction.on_commit(lambda: dispatch(item.pk), robust=True)
+    return item
+
+
+def queue_evidence_decision(req, decision, remarks, actor):
+    clean_remarks = (remarks or '').strip()
+    if decision == 'ACCEPTED':
+        note_part = f' Note: {clean_remarks}' if clean_remarks else ''
+        message = (
+            f'{req.requisition_number}: Your receipt/proof of payment has been accepted '
+            f'and this requisition is now closed/completed.{note_part} Thank you.'
+        )
+        notification_type = 'EVIDENCE_ACCEPTED'
+    else:
+        short_url = _build_requisition_short_url(req)
+        link_part = f' Please upload a valid receipt/proof here: {short_url}' if short_url else ''
+        reason_part = f' Reason: {clean_remarks}.' if clean_remarks else ''
+        message = (
+            f'{req.requisition_number}: Your receipt/proof of payment was rejected.'
+            f'{reason_part}{link_part}'
+        )
+        notification_type = 'EVIDENCE_REJECTED'
+
+    item = Notification.objects.create(
+        notification_type=notification_type,
+        recipient_phone=req.requester_phone,
+        recipient_name=req.requester_name,
         related_record_type='Requisition',
         related_record_id=req.pk,
         message=message,

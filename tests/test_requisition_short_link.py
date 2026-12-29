@@ -193,19 +193,48 @@ def test_approved_short_link_shows_only_proof_submission_and_handles_uploads(cli
         staff_ev_url = reverse("requisitions:staff_evidence", args=[req.pk, ev.pk])
         assert client.get(staff_ev_url).status_code == 200
 
-        # Uploading a second proof file keeps status EVIDENCE_SUBMITTED
+        # Once proof is submitted, the uploaded doc is NOT shown back on the portal;
+        # a submitted message is displayed and extra uploads are blocked until rejected.
+        pending_page = client.get(url)
+        assert pending_page.status_code == 200
+        pending_html = pending_page.content.decode()
+        assert "Receipt / Proof of Payment Submitted" in pending_html
+        assert "awaiting review" in pending_html
+        assert "receipt.txt" not in pending_html
+        assert 'value="upload_evidence"' not in pending_html
+        with pytest.raises(ValidationError):
+            add_evidence_by_short_code(req.short_code, [SimpleUploadedFile("receipt2.txt", b"Second receipt")])
+        assert client.post(url, {
+            "action": "upload_evidence",
+            "evidence_files": SimpleUploadedFile("receipt2.txt", b"Second receipt"),
+        }).status_code == 400
+
+        # Rejecting the proof shows a Reopen button (without exposing the old file)
+        StaffService.verify_evidence(actor, req.pk, "REJECTED", remarks="Blurry image")
+        req.refresh_from_db()
+        assert req.status == RequisitionStatus.DISBURSED
+        reopened_html = client.get(url).content.decode()
+        assert "Receipt / Proof of Payment Rejected" in reopened_html
+        assert "Blurry image" in reopened_html
+        assert 'id="reopenProofBtn"' in reopened_html
+        assert "receipt.txt" not in reopened_html
+        assert 'id="proofUploadFormWrap" style="display: none;"' in reopened_html
+
+        # Uploading a replacement proof moves status back to EVIDENCE_SUBMITTED
         add_evidence_by_short_code(req.short_code, [SimpleUploadedFile("receipt2.txt", b"Second receipt")])
         req.refresh_from_db()
         assert req.status == RequisitionStatus.EVIDENCE_SUBMITTED
         assert req.evidence_files.count() == 2
 
-        # Completed requisition is read-only for evidence submission
+        # Completed requisition shows accepted message without exposing uploaded documents
         req.status = RequisitionStatus.COMPLETED
         req.save()
         done_page = client.get(url)
         assert done_page.status_code == 200
         done_html = done_page.content.decode()
-        assert "receipt.txt" in done_html
+        assert "Receipt / Proof of Payment Accepted" in done_html
+        assert "receipt.txt" not in done_html
+        assert "receipt2.txt" not in done_html
         assert 'value="upload_evidence"' not in done_html
         with pytest.raises(ValidationError):
             add_evidence_by_short_code(req.short_code, [SimpleUploadedFile("late.txt", b"Too late")])

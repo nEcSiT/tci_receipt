@@ -145,7 +145,9 @@ def _add_evidence_with_resolver(resolver, uploads):
         with transaction.atomic():
             req = resolver()
             if req.status not in EVIDENCE_UPLOAD_ALLOWED_STATUSES:
-                raise ValidationError('Proof of payment can only be submitted for approved requisitions that are not yet completed.')
+                if req.status in (RequisitionStatus.EVIDENCE_SUBMITTED, RequisitionStatus.UNDER_VERIFICATION):
+                    raise ValidationError('Your receipt or proof of payment has already been submitted and is awaiting review. You can submit again only if it is rejected.')
+                raise ValidationError('Proof of payment can only be submitted for disbursed requisitions awaiting proof.')
             if req.evidence_files.count() + len(uploads) > settings.REQUISITION_UPLOAD_MAX_COUNT:
                 raise ValidationError('This request has reached its proof file limit.')
             for upload, content, mime, extension in validated:

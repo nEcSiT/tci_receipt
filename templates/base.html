@@ -213,7 +213,7 @@
       <div class="sidebar-footer">
         <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
           {% csrf_token %}
-          <button type="submit" class="btn btn-outline btn-sm" style="width: 100%; border-color: rgba(255,255,255,0.2); color: rgba(255,255,255,0.85);">
+          <button type="submit" class="btn btn-outline btn-sm sidebar-signout-btn">
             Sign Out
           </button>
         </form>
@@ -257,15 +257,7 @@
 
       <main class="app-content">
         <!-- Flash Messages -->
-        {% if messages %}
-        <div class="messages-container">
-          {% for message in messages %}
-          <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}">
-            <span>{{ message }}</span>
-          </div>
-          {% endfor %}
-        </div>
-        {% endif %}
+        {% include 'shared/messages.html' %}
 
         {% block content %}{% endblock %}
       </main>
@@ -336,6 +328,7 @@
       }
     });
   </script>
+  <script src="{% static 'js/alerts.js' %}" defer></script>
   <script src="{% static 'js/password-toggle.js' %}" defer></script>
   {% block extra_js %}{% endblock %}
 </body>

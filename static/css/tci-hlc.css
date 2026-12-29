@@ -654,6 +654,20 @@ textarea.form-control {
   flex-shrink: 0;
 }
 
+.sidebar-signout-btn {
+  width: 100%;
+  border-color: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.88);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-signout-btn:hover,
+.sidebar-signout-btn:focus-visible {
+  background-color: var(--white);
+  border-color: var(--white);
+  color: var(--brand-navy);
+}
+
 /* Header & Main Area */
 .app-main {
   flex: 1;
@@ -789,6 +803,101 @@ textarea.form-control {
   background-color: var(--info-soft);
   color: var(--info);
   border-color: var(--info);
+}
+
+.alert-dismissible {
+  position: relative;
+  overflow: hidden;
+  gap: 12px;
+  padding-right: 14px;
+  transition: opacity 0.25s ease, transform 0.25s ease, max-height 0.25s ease, margin 0.25s ease, padding 0.25s ease;
+  max-height: 400px;
+}
+
+.alert-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: currentColor;
+  opacity: 0.65;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.alert-close:hover,
+.alert-close:focus-visible {
+  opacity: 1;
+  background-color: rgba(16, 24, 40, 0.08);
+  outline: none;
+}
+
+.alert-close:focus-visible {
+  box-shadow: 0 0 0 2px currentColor;
+}
+
+.alert-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background-color: currentColor;
+  opacity: 0.28;
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+.alert-dismissible.has-auto-dismiss .alert-progress {
+  transform: scaleX(1);
+  animation: alert-countdown var(--alert-duration, 5000ms) linear forwards;
+}
+
+.alert-dismissible.is-paused .alert-progress {
+  animation-play-state: paused;
+}
+
+.alert-dismissible.is-dismissing {
+  opacity: 0;
+  transform: translateY(-6px);
+  max-height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-width: 0;
+}
+
+@keyframes alert-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-dismissible {
+    transition: none;
+  }
+  .alert-dismissible.has-auto-dismiss .alert-progress {
+    animation: none;
+    transform: scaleX(0);
+  }
 }
 
 /* ==========================================================================

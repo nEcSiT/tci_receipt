@@ -34,8 +34,6 @@ EVIDENCE_PHASE_STATUSES = (
 
 EVIDENCE_UPLOAD_ALLOWED_STATUSES = (
     RequisitionStatus.DISBURSED,
-    RequisitionStatus.EVIDENCE_SUBMITTED,
-    RequisitionStatus.UNDER_VERIFICATION,
 )
 
 
@@ -352,6 +350,9 @@ class RequisitionDisbursement(UUIDBaseModel):
     recipient_name = models.CharField(max_length=200)
     recipient_phone = models.CharField(max_length=30, null=True, blank=True)
     transaction_reference = models.CharField(max_length=200, null=True, blank=True)
+    cash_collector_name = models.CharField(max_length=200, null=True, blank=True)
+    cash_collector_phone = models.CharField(max_length=30, null=True, blank=True)
+    collection_location = models.CharField(max_length=255, null=True, blank=True)
     processed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="disbursements_processed")
     disbursed_at = models.DateTimeField(default=timezone.now)
     remarks = models.TextField(null=True, blank=True)

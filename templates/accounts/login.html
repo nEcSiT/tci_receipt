@@ -223,13 +223,7 @@
           </div>
           {% endif %}
 
-          {% if messages %}
-          {% for message in messages %}
-          <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom: 20px;">
-            <span>{{ message }}</span>
-          </div>
-          {% endfor %}
-          {% endif %}
+          {% include 'shared/messages.html' %}
 
           <form method="post" action="{% url 'accounts:login' %}">
             {% csrf_token %}
@@ -277,6 +271,7 @@
       </footer>
     </div>
   </main>
+  <script src="{% static 'js/alerts.js' %}" defer></script>
   <script src="{% static 'js/password-toggle.js' %}" defer></script>
 </body>
 </html>

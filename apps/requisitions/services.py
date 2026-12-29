@@ -15,6 +15,7 @@ from .models import (
     RequisitionConfig,
     RequisitionDisbursement,
     DisbursementMethod,
+    EvidenceStatus,
 )
 from apps.accounts.models import User
 from apps.audit.services import AuditService
@@ -261,6 +262,9 @@ class StaffService:
         recipient_name='',
         recipient_phone='',
         transaction_reference='',
+        cash_collector_name='',
+        cash_collector_phone='',
+        collection_location='',
         remarks='',
     ):
         from django import forms
@@ -305,6 +309,19 @@ class StaffService:
         tx_ref = (transaction_reference or '').strip() or None
         clean_remarks = (remarks or '').strip() or None
 
+        if selected_method == DisbursementMethod.CASH:
+            collector_name = (
+                (cash_collector_name or '').strip()
+                or (actor.full_name if actor else '')
+                or None
+            )
+            collector_phone = (cash_collector_phone or '').strip() or None
+            pickup_location = (collection_location or '').strip() or None
+        else:
+            collector_name = None
+            collector_phone = None
+            pickup_location = None
+
         old_status = req.status
         disbursement = RequisitionDisbursement.objects.create(
             requisition=req,
@@ -313,11 +330,26 @@ class StaffService:
             recipient_name=name,
             recipient_phone=phone or None,
             transaction_reference=tx_ref,
+            cash_collector_name=collector_name,
+            cash_collector_phone=collector_phone,
+            collection_location=pickup_location,
             processed_by=actor,
             remarks=clean_remarks,
         )
         req.status = RequisitionStatus.DISBURSED
         req.save()
+
+        audit_new_values = {
+            'status': req.status,
+            'disbursed_amount': str(already_disbursed + parsed_amount),
+            'amount': str(parsed_amount),
+            'method': selected_method,
+            'transaction_reference': tx_ref,
+        }
+        if selected_method == DisbursementMethod.CASH:
+            audit_new_values['cash_collector_name'] = collector_name
+            audit_new_values['cash_collector_phone'] = collector_phone
+            audit_new_values['collection_location'] = pickup_location
 
         AuditService.log(
             action='REQUISITION_DISBURSED',
@@ -325,14 +357,72 @@ class StaffService:
             entity_id=req.pk,
             user=actor,
             old_values={'status': old_status, 'disbursed_amount': str(already_disbursed)},
-            new_values={
-                'status': req.status,
-                'disbursed_amount': str(already_disbursed + parsed_amount),
-                'amount': str(parsed_amount),
-                'method': selected_method,
-                'transaction_reference': tx_ref,
-            },
+            new_values=audit_new_values,
         )
         queue_disbursement(req, disbursement, actor)
+        return req
+
+    @classmethod
+    @transaction.atomic
+    def verify_evidence(cls, actor, requisition_id, decision, remarks=''):
+        from .notifications import queue_evidence_decision
+
+        req = cls.detail(actor, requisition_id, lock=True, permission='evidence.verify')
+        normalized = (decision or '').strip().upper()
+        if normalized not in ('ACCEPTED', 'REJECTED'):
+            raise ValidationError('Choose whether to accept or reject the submitted proof.')
+
+        clean_remarks = (remarks or '').strip()
+        if normalized == 'ACCEPTED' and req.status == RequisitionStatus.COMPLETED:
+            return req
+        if req.status not in (RequisitionStatus.EVIDENCE_SUBMITTED, RequisitionStatus.UNDER_VERIFICATION):
+            raise ValidationError('Proof can only be reviewed after receipt or proof of payment has been submitted.')
+        if not req.evidence_files.exists():
+            raise ValidationError('No receipt or proof of payment has been submitted yet.')
+        if normalized == 'REJECTED' and not clean_remarks:
+            raise ValidationError('A reason is required when rejecting the submitted proof/receipt.')
+
+        old_status = req.status
+        now = timezone.now()
+        pending_qs = req.evidence_files.filter(
+            status__in=(EvidenceStatus.UPLOADED, EvidenceStatus.UNDER_REVIEW)
+        )
+        if not pending_qs.exists():
+            pending_qs = req.evidence_files.all()
+
+        target_ev_status = EvidenceStatus.VERIFIED if normalized == 'ACCEPTED' else EvidenceStatus.REJECTED
+        reviewed_count = pending_qs.update(
+            status=target_ev_status,
+            reviewed_by=actor,
+            reviewed_at=now,
+            review_remarks=clean_remarks or None,
+        )
+
+        if normalized == 'ACCEPTED':
+            req.status = RequisitionStatus.COMPLETED
+            req.save()
+            AuditService.log(
+                action='REQUISITION_EVIDENCE_ACCEPTED',
+                entity_type='Requisition',
+                entity_id=req.pk,
+                user=actor,
+                reason=clean_remarks,
+                old_values={'status': old_status},
+                new_values={'status': req.status, 'reviewed_files': reviewed_count},
+            )
+        else:
+            req.status = RequisitionStatus.DISBURSED
+            req.save()
+            AuditService.log(
+                action='REQUISITION_EVIDENCE_REJECTED',
+                entity_type='Requisition',
+                entity_id=req.pk,
+                user=actor,
+                reason=clean_remarks,
+                old_values={'status': old_status},
+                new_values={'status': req.status, 'reviewed_files': reviewed_count},
+            )
+
+        queue_evidence_decision(req, normalized, clean_remarks, actor)
         return req
 

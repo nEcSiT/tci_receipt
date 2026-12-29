@@ -5,14 +5,8 @@
   <title>Receipt {{ receipt.receipt_number }} — TCI Higher Life Center</title>
   <style>
     @page {
-      size: A4 portrait;
-      margin: 10mm 14mm 10mm 14mm;
-      @bottom-center {
-        content: "TCI Higher Life Center • Official Financial Record • Jesus Saves, Heals & Satisfies";
-        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-        font-size: 7pt;
-        color: #94A3B8;
-      }
+      size: A5 landscape;
+      margin: 5mm;
     }
 
     *, *:before, *:after {
@@ -22,36 +16,76 @@
     }
 
     html, body {
-      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-      color: #0F172A;
-      background: #ffffff;
-      font-size: 9pt;
-      line-height: 1.4;
+      font-family: 'Cabin', 'Helvetica Neue', 'Liberation Sans', 'DejaVu Sans', Arial, sans-serif;
+      color: #101828;
+      background: #FFFFFF;
+      font-size: 8.5pt;
+      line-height: 1.35;
       -webkit-print-color-adjust: exact;
-      page-break-inside: avoid;
     }
 
-    /* Single-Page Container */
-    .receipt-container {
+    /* Full A5 Landscape Frame */
+    .receipt-card {
+      position: relative;
       width: 100%;
-      border: 1px solid #E2E8F0;
-      border-radius: 6px;
-      background: #ffffff;
+      height: 137.4mm;
+      border: 0.8pt solid #D0D5DD;
+      border-radius: 7pt;
+      background: #FFFFFF;
+      overflow: hidden;
       page-break-inside: avoid;
       break-inside: avoid;
     }
 
-    /* Top Brand Accent Bar */
-    .brand-accent-strip {
+    /* Top Brand Accent Strip (design.md: brand-orange accent + brand-navy anchor) */
+    .brand-strip {
       width: 100%;
-      height: 4px;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .brand-strip td {
+      height: 4.8pt;
+      padding: 0;
+    }
+
+    .brand-strip-accent {
+      width: 11.5%;
+      background-color: #F16822;
+    }
+
+    .brand-strip-primary {
+      width: 88.5%;
       background-color: #011345;
+    }
+
+    /* Inner Content Wrapper */
+    .receipt-inner {
+      position: relative;
+      z-index: 1;
+      padding: 6mm 8.5mm 0 8.5mm;
+    }
+
+    /* Subtle Watermark for Void / Deleted Receipts */
+    .void-watermark {
+      position: absolute;
+      top: 47%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-18deg);
+      font-size: 46pt;
+      font-weight: 700;
+      letter-spacing: 8pt;
+      color: rgba(180, 35, 24, 0.08);
+      text-transform: uppercase;
+      white-space: nowrap;
+      z-index: 0;
+      pointer-events: none;
     }
 
     /* Header Section */
     .header-section {
-      padding: 14px 20px 12px 20px;
-      border-bottom: 1px solid #E2E8F0;
+      padding-bottom: 5.5mm;
+      border-bottom: 0.75pt solid #D0D5DD;
     }
 
     .header-table {
@@ -64,372 +98,481 @@
     }
 
     .logo-cell {
-      width: 48px;
-      max-width: 48px;
+      width: 15.5mm;
     }
 
-    .logo-cell img {
-      width: 42px;
-      height: 42px;
-      max-width: 42px;
-      max-height: 42px;
-      display: block;
-    }
-
+    .logo-cell img,
     .logo-cell svg {
-      width: 42px;
-      height: 42px;
+      width: 14mm;
+      height: 14mm;
+      max-width: 14mm;
+      max-height: 14mm;
       display: block;
+      object-fit: contain;
     }
 
     .brand-cell {
-      padding-left: 12px;
+      padding-left: 3.5mm;
     }
 
     .brand-title {
-      font-size: 14pt;
-      font-weight: 800;
-      letter-spacing: 0.3px;
+      font-size: 13pt;
+      font-weight: 700;
+      letter-spacing: 0.25pt;
       color: #011345;
-      line-height: 1.15;
+      line-height: 1.12;
     }
 
     .brand-subtitle {
-      font-size: 7.5pt;
-      font-weight: 700;
-      color: #64748B;
+      font-size: 6.3pt;
+      font-weight: 600;
+      color: #667085;
       text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-top: 1px;
+      letter-spacing: 0.65pt;
+      margin-top: 1.6pt;
     }
 
     .brand-motto {
-      font-size: 7.5pt;
-      color: #F16822;
+      font-family: 'Libre Baskerville', Georgia, 'DejaVu Serif', serif;
+      font-size: 6.6pt;
       font-style: italic;
-      margin-top: 1px;
+      color: #F16822;
+      margin-top: 2pt;
     }
 
     .meta-cell {
       text-align: right;
       white-space: nowrap;
+      vertical-align: top;
+      padding-top: 0.5mm;
     }
 
     .meta-label {
-      font-size: 7.5pt;
+      font-size: 6pt;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 1.2px;
-      color: #64748B;
-      margin-bottom: 1px;
+      letter-spacing: 0.8pt;
+      color: #667085;
     }
 
     .receipt-number {
-      font-size: 13.5pt;
-      font-weight: 800;
-      letter-spacing: 0.5px;
+      font-size: 12pt;
+      font-weight: 700;
+      letter-spacing: 0.25pt;
       color: #011345;
+      margin-top: 1.2pt;
+      line-height: 1.15;
     }
 
-    .status-badge {
-      display: inline-block;
-      margin-top: 3px;
-      font-size: 7pt;
+    .status-line {
+      margin-top: 2.5pt;
+      font-size: 6pt;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.6px;
-      padding: 2px 7px;
-      border-radius: 3px;
+      letter-spacing: 0.6pt;
     }
 
-    .status-badge-valid {
-      background-color: #ECFDF5;
-      color: #047857;
-      border: 1px solid #A7F3D0;
-    }
-
-    .status-badge-deleted {
-      background-color: #FEF2F2;
-      color: #B91C1C;
-      border: 1px solid #FECACA;
-    }
-
-    /* Content Body */
-    .receipt-body {
-      padding: 14px 20px 12px 20px;
-    }
-
-    /* Amount & Date Card */
-    .amount-card {
-      background-color: #F8FAFC;
-      border: 1px solid #E2E8F0;
-      border-radius: 5px;
-      padding: 10px 16px;
-      margin-bottom: 12px;
-    }
-
-    .amount-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .amount-table td {
+    .status-dot {
+      display: inline-block;
+      width: 4pt;
+      height: 4pt;
+      border-radius: 50%;
+      margin-right: 2.5pt;
       vertical-align: middle;
     }
 
-    .amount-label {
-      font-size: 7.5pt;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: #64748B;
-      font-weight: 700;
-      margin-bottom: 1px;
+    .status-valid {
+      color: #16803C;
     }
 
-    .amount-value {
-      font-size: 17pt;
-      font-weight: 800;
-      color: #011345;
-      letter-spacing: -0.2px;
+    .status-valid .status-dot {
+      background-color: #4ECB4D;
     }
 
-    .date-label {
-      font-size: 7.5pt;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      color: #64748B;
-      font-weight: 700;
-      margin-bottom: 1px;
-      text-align: right;
+    .status-deleted {
+      color: #B42318;
     }
 
-    .date-value {
-      font-size: 10pt;
-      font-weight: 700;
-      color: #0F172A;
-      text-align: right;
+    .status-deleted .status-dot {
+      background-color: #B42318;
     }
 
-    /* Financial Details Table */
-    .details-table {
+    /* Main Financial Body */
+    .receipt-body {
+      padding-top: 6mm;
+    }
+
+    /* Hero Amount & Date Row */
+    .hero-table {
       width: 100%;
       border-collapse: collapse;
-      margin-bottom: 12px;
     }
 
-    .details-table tr {
-      page-break-inside: avoid;
-      break-inside: avoid;
-    }
-
-    .details-table td {
-      padding: 6px 8px;
-      border-bottom: 1px solid #F1F5F9;
+    .hero-amount-cell {
+      width: 56%;
       vertical-align: top;
+      padding-right: 6mm;
     }
 
-    .field-name {
-      width: 28%;
-      font-size: 8pt;
+    .hero-date-cell {
+      width: 44%;
+      vertical-align: top;
+      border-left: 1.5pt solid #F16822;
+      padding-left: 6.5mm;
+      padding-top: 0.4mm;
+      padding-bottom: 1.5mm;
+    }
+
+    .section-eyebrow {
+      font-size: 6pt;
       font-weight: 700;
-      color: #64748B;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.75pt;
+      color: #667085;
     }
 
-    .field-val {
-      font-size: 9pt;
-      color: #0F172A;
-    }
-
-    .field-val strong {
+    .hero-amount {
+      font-size: 21pt;
       font-weight: 700;
       color: #011345;
+      letter-spacing: -0.3pt;
+      line-height: 1.1;
+      margin-top: 3pt;
     }
 
-    .mono-text {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 8.5pt;
-      color: #334155;
+    .hero-date {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #101828;
+      letter-spacing: 0.25pt;
+      text-transform: uppercase;
+      margin-top: 5.5pt;
+      line-height: 1.2;
+    }
+
+    /* Received From Row */
+    .recipient-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 5.5mm;
+    }
+
+    .recipient-label {
+      width: 28.5mm;
+      font-size: 6pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7pt;
+      color: #667085;
+      line-height: 1.2;
+      vertical-align: middle;
+      padding-bottom: 1.8mm;
+      white-space: nowrap;
+    }
+
+    .recipient-value {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #011345;
+      line-height: 1.2;
+      vertical-align: middle;
+      padding-bottom: 1.8mm;
+      border-bottom: 0.6pt solid #D0D5DD;
+    }
+
+    /* 3-Column Details Grid */
+    .details-grid {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-top: 6mm;
+    }
+
+    .details-grid td {
+      vertical-align: top;
+      padding: 0;
+    }
+
+    .detail-col {
+      width: 31%;
+      border-bottom: 0.6pt solid #D0D5DD;
+      padding-bottom: 2.5mm !important;
+    }
+
+    .detail-spacer {
+      width: 3.5%;
+    }
+
+    .details-row-gap td {
+      height: 5.5mm;
+      border: none;
+    }
+
+    .detail-label {
+      font-size: 5.9pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.65pt;
+      color: #667085;
+      margin-bottom: 2.4pt;
+    }
+
+    .detail-value {
+      font-size: 8.2pt;
+      font-weight: 400;
+      color: #101828;
+      line-height: 1.3;
+      word-wrap: break-word;
+    }
+
+    .detail-subnote {
+      font-size: 6.2pt;
+      color: #475467;
+      margin-top: 1.6pt;
+      line-height: 1.25;
+    }
+
+    .detail-coverage {
+      font-size: 6.2pt;
+      color: #011345;
       font-weight: 600;
+      margin-top: 1.6pt;
+      line-height: 1.25;
     }
 
-    /* Footer & Verification Box */
-    .footer-section {
-      border-top: 1px solid #E2E8F0;
-      padding-top: 10px;
-      page-break-inside: avoid;
-      break-inside: avoid;
+    .mono-val {
+      font-family: 'Cabin', 'Helvetica Neue', 'Liberation Sans', 'DejaVu Sans', Arial, sans-serif;
+      letter-spacing: 0.1pt;
+    }
+
+    /* Footer Section - anchored reliably to the bottom of the A5 card */
+    .footer-area {
+      position: absolute;
+      left: 8.5mm;
+      right: 8.5mm;
+      bottom: 0;
+      z-index: 1;
+    }
+
+    .footer-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .footer-left {
+      width: 56%;
+      vertical-align: bottom;
+    }
+
+    .footer-accent-rule {
+      width: 18mm;
+      height: 1.3pt;
+      background-color: #F16822;
+      margin-bottom: 2.4mm;
     }
 
     .stewardship-msg {
-      font-size: 8.5pt;
+      font-size: 6.6pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.2pt;
+      color: #011345;
+      line-height: 1.25;
+    }
+
+    .ministry-line {
+      font-family: 'Libre Baskerville', Georgia, 'DejaVu Serif', serif;
+      font-size: 6.1pt;
+      color: #475467;
+      margin-top: 1.6pt;
+    }
+
+    .footer-right {
+      width: 44%;
+      text-align: right;
+      vertical-align: bottom;
+    }
+
+    .verify-title {
+      font-size: 5.9pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.65pt;
+      color: #667085;
+    }
+
+    .verify-path {
+      font-size: 6.6pt;
       font-weight: 600;
       color: #011345;
+      margin-top: 1.8pt;
+    }
+
+    .record-id {
+      font-size: 5.3pt;
+      color: #667085;
+      margin-top: 1.8pt;
+      font-family: 'DejaVu Sans Mono', 'Courier New', monospace;
+    }
+
+    /* Micro Footer Bar */
+    .micro-footer {
+      margin-top: 3.5mm;
+      padding: 2.5mm 0 2.8mm 0;
+      border-top: 0.6pt solid #D0D5DD;
       text-align: center;
-      margin-bottom: 2px;
-    }
-
-    .scripture-line {
-      font-size: 7.5pt;
-      font-style: italic;
-      color: #64748B;
-      text-align: center;
-      margin-bottom: 8px;
-    }
-
-    .verification-card {
-      background-color: #F8FAFC;
-      border: 1px solid #E2E8F0;
-      border-radius: 4px;
-      padding: 7px 12px;
-      font-size: 7.5pt;
-      color: #64748B;
-      line-height: 1.4;
-    }
-
-    .verification-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .verification-table td {
-      vertical-align: middle;
+      font-size: 5.7pt;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.75pt;
+      color: #667085;
     }
   </style>
 </head>
 <body>
 
-  <div class="receipt-container">
-    <!-- Top Navy Brand Bar -->
-    <div class="brand-accent-strip"></div>
+  <div class="receipt-card">
+    <!-- Top Brand Accent Strip -->
+    <table class="brand-strip" role="presentation">
+      <tr>
+        <td class="brand-strip-accent"></td>
+        <td class="brand-strip-primary"></td>
+      </tr>
+    </table>
 
-    <!-- Header Section -->
-    <div class="header-section">
-      <table class="header-table">
-        <tr>
-          <td class="logo-cell">
-            {% if logo_base64 %}
-              <img src="{{ logo_base64 }}" alt="TCI HLC Logo">
-            {% else %}
-              <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="24" cy="24" r="22" fill="#011345" stroke="#FEC313" stroke-width="2"/>
-                <path d="M24 10V38" stroke="#FEC313" stroke-width="3" stroke-linecap="round"/>
-                <path d="M16 19H32" stroke="#FEC313" stroke-width="3" stroke-linecap="round"/>
-                <path d="M24 8C27 12 29 15 28 18C26.5 16 25 15.5 24 16C23 15.5 21.5 16 20 18C19 15 21 12 24 8Z" fill="#F16822"/>
-              </svg>
-            {% endif %}
-          </td>
-          <td class="brand-cell">
-            <div class="brand-title">TCI HIGHER LIFE CENTER</div>
-            <div class="brand-subtitle">Financial Administration &amp; Treasury</div>
-            <div class="brand-motto">"Jesus Saves, Heals &amp; Satisfies"</div>
-          </td>
-          <td class="meta-cell">
-            <div class="meta-label">Official Receipt</div>
-            <div class="receipt-number">{{ receipt.receipt_number }}</div>
-            {% if receipt.is_deleted %}
-              <span class="status-badge status-badge-deleted">Void / Cancelled</span>
-            {% else %}
-              <span class="status-badge status-badge-valid">Verified Official Record</span>
-            {% endif %}
-          </td>
-        </tr>
-      </table>
-    </div>
+    {% if receipt.is_deleted %}
+    <div class="void-watermark">Void</div>
+    {% endif %}
 
-    <!-- Body Section -->
-    <div class="receipt-body">
-      <!-- Amount & Date Banner -->
-      <div class="amount-card">
-        <table class="amount-table">
+    <div class="receipt-inner">
+      <!-- Header Section -->
+      <div class="header-section">
+        <table class="header-table" role="presentation">
           <tr>
-            <td>
-              <div class="amount-label">Amount Received</div>
-              <div class="amount-value">{{ receipt.contribution.currency }} {{ receipt.contribution.amount|floatformat:2 }}</div>
+            <td class="logo-cell">
+              {% if logo_base64 %}
+                <img src="{{ logo_base64 }}" alt="TCI Higher Life Center Logo">
+              {% else %}
+                <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="24" cy="24" r="22" fill="#011345" stroke="#FEC313" stroke-width="2"/>
+                  <path d="M24 10V38" stroke="#FEC313" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M16 19H32" stroke="#FEC313" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M24 8C27 12 29 15 28 18C26.5 16 25 15.5 24 16C23 15.5 21.5 16 20 18C19 15 21 12 24 8Z" fill="#F16822"/>
+                </svg>
+              {% endif %}
             </td>
-            <td>
-              <div class="date-label">Contribution Date</div>
-              <div class="date-value">{{ receipt.contribution.contribution_date|date:"F d, Y" }}</div>
+            <td class="brand-cell">
+              <div class="brand-title">TCI HIGHER LIFE CENTER</div>
+              <div class="brand-subtitle">Financial Administration &amp; Treasury</div>
+              <div class="brand-motto">Jesus Saves, Heals &amp; Satisfies</div>
+            </td>
+            <td class="meta-cell">
+              <div class="meta-label">Official Receipt</div>
+              <div class="receipt-number">{{ receipt.receipt_number }}</div>
+              {% if receipt.is_deleted %}
+                <div class="status-line status-deleted">
+                  <span class="status-dot"></span>Void / Cancelled
+                </div>
+              {% else %}
+                <div class="status-line status-valid">
+                  <span class="status-dot"></span>Verified
+                </div>
+              {% endif %}
             </td>
           </tr>
         </table>
       </div>
 
-      <!-- Financial Details Table -->
-      <table class="details-table">
+      <!-- Body Section -->
+      <div class="receipt-body">
+        <!-- Hero Amount & Date -->
+        <table class="hero-table" role="presentation">
+          <tr>
+            <td class="hero-amount-cell">
+              <div class="section-eyebrow">Amount Received</div>
+              <div class="hero-amount">{{ receipt.contribution.currency }} {{ receipt.contribution.amount|floatformat:2 }}</div>
+            </td>
+            <td class="hero-date-cell">
+              <div class="section-eyebrow">Date Received</div>
+              <div class="hero-date">{{ receipt.contribution.contribution_date|date:"d F Y"|upper }}</div>
+            </td>
+          </tr>
+        </table>
+
+        <!-- Received From -->
+        <table class="recipient-table" role="presentation">
+          <tr>
+            <td class="recipient-label">Received From</td>
+            <td class="recipient-value">{{ receipt.contributor_name }}</td>
+          </tr>
+        </table>
+
+        <!-- 3-Column Minimal Details Grid -->
+        <table class="details-grid" role="presentation">
+          <tr>
+            <td class="detail-col">
+              <div class="detail-label">Contribution</div>
+              <div class="detail-value">{{ receipt.contribution.contribution_type.name }}</div>
+              {% if receipt.contribution.custom_type_description %}
+                <div class="detail-subnote">{{ receipt.contribution.custom_type_description }}</div>
+              {% endif %}
+              {% if receipt.contribution.welfare_coverage_display %}
+                <div class="detail-coverage">Coverage: {{ receipt.contribution.welfare_coverage_display }}</div>
+              {% endif %}
+            </td>
+            <td class="detail-spacer"></td>
+            <td class="detail-col">
+              <div class="detail-label">Payment Method</div>
+              <div class="detail-value">{{ receipt.contribution.get_payment_mode_display }}</div>
+            </td>
+            <td class="detail-spacer"></td>
+            <td class="detail-col">
+              <div class="detail-label">Reference / Txn</div>
+              <div class="detail-value">{{ receipt.contribution.reference_number|default:"—" }}</div>
+            </td>
+          </tr>
+          <tr class="details-row-gap">
+            <td colspan="5"></td>
+          </tr>
+          <tr>
+            <td class="detail-col">
+              <div class="detail-label">Contribution ID</div>
+              <div class="detail-value mono-val">{{ receipt.contribution.contribution_number }}</div>
+            </td>
+            <td class="detail-spacer"></td>
+            <td class="detail-col">
+              <div class="detail-label">Issued By</div>
+              <div class="detail-value">{{ receipt.generated_by_display }}</div>
+            </td>
+            <td class="detail-spacer"></td>
+            <td class="detail-col">
+              <div class="detail-label">Issued Timestamp</div>
+              <div class="detail-value">{{ receipt.generated_at|date:"d M Y" }} &middot; {{ receipt.generated_at|date:"H:i:s" }} UTC</div>
+            </td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- Footer Area -->
+    <div class="footer-area">
+      <table class="footer-table" role="presentation">
         <tr>
-          <td class="field-name">Contributor</td>
-          <td class="field-val">
-            <strong>{{ receipt.contributor_name }}</strong>
+          <td class="footer-left">
+            <div class="footer-accent-rule"></div>
+            <div class="stewardship-msg">Thank you for your faithful stewardship.</div>
+            <div class="ministry-line">Raising disciples who disciple others.</div>
           </td>
-        </tr>
-        <tr>
-          <td class="field-name">Contribution Type</td>
-          <td class="field-val">
-            {{ receipt.contribution.contribution_type.name }}
-            {% if receipt.contribution.custom_type_description %}
-              <div style="font-size: 8pt; color: #64748B; margin-top: 1px;">
-                Note: {{ receipt.contribution.custom_type_description }}
-              </div>
-            {% endif %}
-            {% if receipt.contribution.welfare_coverage_display %}
-              <div style="font-size: 8pt; color: #011345; font-weight: 700; margin-top: 2px;">
-                Coverage Period: {{ receipt.contribution.welfare_coverage_display }}
-              </div>
-            {% endif %}
+          <td class="footer-right">
+            <div class="verify-title">Receipt Verification</div>
+            <div class="verify-path">/receipts/verify/{{ receipt.receipt_number }}/</div>
+            <div class="record-id">Record ID &nbsp;{{ receipt.id }}</div>
           </td>
-        </tr>
-        <tr>
-          <td class="field-name">Payment Method</td>
-          <td class="field-val">{{ receipt.contribution.get_payment_mode_display }}</td>
-        </tr>
-        {% if receipt.contribution.reference_number %}
-        <tr>
-          <td class="field-name">Reference / Txn #</td>
-          <td class="field-val mono-text">{{ receipt.contribution.reference_number }}</td>
-        </tr>
-        {% endif %}
-        <tr>
-          <td class="field-name">Contribution ID</td>
-          <td class="field-val mono-text">{{ receipt.contribution.contribution_number }}</td>
-        </tr>
-        <tr>
-          <td class="field-name">Issued By</td>
-          <td class="field-val">{{ receipt.generated_by_display }}</td>
-        </tr>
-        <tr>
-          <td class="field-name">Issued Timestamp</td>
-          <td class="field-val">{{ receipt.generated_at|date:"F d, Y H:i:s" }} UTC</td>
         </tr>
       </table>
 
-      <!-- Footer & Verification Notice -->
-      <div class="footer-section">
-        <div class="stewardship-msg">
-          Thank you for your faithful kingdom stewardship and contribution.
-        </div>
-        <div class="scripture-line">
-          Raising disciples who disciple others • TCI Higher Life Center
-        </div>
-
-        <div class="verification-card">
-          <table class="verification-table">
-            <tr>
-              <td>
-                <strong>Online Verification:</strong> Verify at <code>/receipts/verify/{{ receipt.receipt_number }}/</code>
-              </td>
-              <td style="text-align: right;">
-                System Record ID: <span class="mono-text">{{ receipt.id }}</span>
-              </td>
-            </tr>
-            <tr>
-              <td colspan="2" style="padding-top: 3px; font-size: 7pt; color: #94A3B8;">
-                This official receipt was electronically generated by the TCI Higher Life Center Financial Management System.
-              </td>
-            </tr>
-          </table>
-        </div>
+      <div class="micro-footer">
+        TCI Higher Life Center &nbsp;&middot;&nbsp; Official Financial Record
       </div>
     </div>
   </div>

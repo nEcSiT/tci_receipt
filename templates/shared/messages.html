@@ -1,0 +1,29 @@
+{% if messages %}
+<div class="messages-container" data-messages-container>
+  {% for message in messages %}
+  {% with tag=message.tags %}
+  <div
+    class="alert alert-{% if 'error' in tag %}danger{% elif 'warning' in tag %}warning{% elif 'success' in tag %}success{% else %}info{% endif %} alert-dismissible"
+    role="{% if 'error' in tag or 'warning' in tag %}alert{% else %}status{% endif %}"
+    aria-live="{% if 'error' in tag or 'warning' in tag %}assertive{% else %}polite{% endif %}"
+    data-auto-dismiss="{% if 'error' in tag or 'warning' in tag %}8000{% else %}5000{% endif %}"
+  >
+    <span class="alert-content">{{ message }}</span>
+    <button
+      type="button"
+      class="alert-close"
+      data-dismiss="alert"
+      aria-label="Close notification"
+      title="Dismiss"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+    <span class="alert-progress" aria-hidden="true"></span>
+  </div>
+  {% endwith %}
+  {% endfor %}
+</div>
+{% endif %}

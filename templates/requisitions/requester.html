@@ -1,13 +1,7 @@
 {% extends 'requisitions/public_base.html' %}
 
 {% block content %}
-{% if messages %}
-  {% for message in messages %}
-  <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" style="margin-bottom: 18px;">
-    <span>{{ message }}</span>
-  </div>
-  {% endfor %}
-{% endif %}
+{% include 'shared/messages.html' %}
 
 {% if is_evidence_mode %}
 <!-- Approved / Proof of Payment Submission Only -->
@@ -51,46 +45,96 @@
 </div>
 {% endif %}
 
+{% if latest_disbursement and can_upload_evidence and not is_evidence_rejected %}
+<div class="req-section-card" style="padding: 16px 22px; border-left: 4px solid {% if latest_disbursement.method == 'CASH' %}var(--brand-orange){% else %}var(--success){% endif %};">
+  {% if latest_disbursement.method == 'CASH' %}
+  <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--brand-orange);">Cash Ready for Collection</div>
+  <p style="margin: 4px 0 0 0; font-size: 14px; color: var(--text-primary);">
+    Please collect <strong>GHS {{ latest_disbursement.amount|floatformat:2 }}</strong> from
+    <strong>{{ latest_disbursement.cash_collector_name|default:latest_disbursement.processed_by.full_name }}</strong>{% if latest_disbursement.cash_collector_phone %} (<code>{{ latest_disbursement.cash_collector_phone }}</code>){% endif %}{% if latest_disbursement.collection_location %} at <strong>{{ latest_disbursement.collection_location }}</strong>{% endif %}.
+  </p>
+  {% else %}
+  <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--success);">Funds Sent Directly</div>
+  <p style="margin: 4px 0 0 0; font-size: 14px; color: var(--text-primary);">
+    <strong>GHS {{ latest_disbursement.amount|floatformat:2 }}</strong> has been sent directly via <strong>{{ latest_disbursement.get_method_display }}</strong> to <strong>{{ latest_disbursement.recipient_name }}</strong>{% if latest_disbursement.transaction_reference %} (Ref: <code>{{ latest_disbursement.transaction_reference }}</code>){% endif %}.
+  </p>
+  {% endif %}
+</div>
+{% endif %}
+
 <div class="req-section-card">
+  {% if requisition.status == 'COMPLETED' %}
+  <div class="alert alert-success" style="margin-bottom: 0;">
+    <div>
+      <strong>Receipt / Proof of Payment Accepted</strong>
+      <div style="font-size: 13.5px; margin-top: 4px;">
+        Your submitted receipt or proof of payment has been approved and this requisition is now closed and completed. Thank you — no further action is needed.
+      </div>
+    </div>
+  </div>
+  {% elif not can_upload_evidence %}
+  <div class="alert alert-info" style="margin-bottom: 0;">
+    <div>
+      <strong>Receipt / Proof of Payment Submitted</strong>
+      <div style="font-size: 13.5px; margin-top: 4px;">
+        Your document has been submitted and is awaiting review. You will be notified by SMS once it has been accepted or rejected.
+      </div>
+    </div>
+  </div>
+  {% elif is_evidence_rejected %}
+  <div class="alert alert-danger" style="margin-bottom: 16px;">
+    <div>
+      <strong>Receipt / Proof of Payment Rejected</strong>
+      <div style="font-size: 13.5px; margin-top: 4px;">
+        {% if latest_rejected_reason %}
+          <strong>Reason:</strong> {{ latest_rejected_reason }}
+        {% else %}
+          Your previous receipt or proof of payment was rejected.
+        {% endif %}
+        Click <strong>Reopen</strong> below to upload a new document.
+      </div>
+    </div>
+  </div>
+  <div id="reopenProofActions" style="{% if show_reopen_form %}display: none;{% endif %}">
+    <button type="button" id="reopenProofBtn" class="btn btn-primary" onclick="reopenProofUpload()">Reopen to Upload New Document</button>
+  </div>
+  <div id="proofUploadFormWrap" style="{% if not show_reopen_form %}display: none;{% endif %}">
+    <div class="req-section-head" style="justify-content: space-between; margin-top: 6px;">
+      <div>
+        <h3 class="req-section-title">Receipt / Proof of Payment Submission</h3>
+        <p style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0 0;">
+          Upload a new receipt or proof of expenditure for this requisition.
+        </p>
+      </div>
+      <span class="badge badge-neutral">max {{ max_file_count }} files</span>
+    </div>
+    <form method="post" enctype="multipart/form-data" style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 18px;">
+      {% csrf_token %}
+      <label class="form-label" for="evidence_files" style="margin-bottom: 6px;">Upload New Receipt / Proof of Payment <span style="color: var(--error);">*</span></label>
+      <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px 0;">
+        Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Upload 1 or more files (up to {{ max_file_count }} max, {{ max_file_mb_display|default:max_file_bytes }} per file).
+      </p>
+      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+        <input id="evidence_files" type="file" name="evidence_files" multiple required accept=".pdf,application/pdf,.jpg,.jpeg,image/jpeg,.png,image/png,.txt,text/plain" style="flex: 1; min-width: 220px; font-size: 13.5px;">
+        <button class="btn btn-primary btn-sm" name="action" value="upload_evidence" type="submit">Submit Receipt / Proof</button>
+      </div>
+    </form>
+  </div>
+  {% else %}
   <div class="req-section-head" style="justify-content: space-between;">
     <div>
       <h3 class="req-section-title">Receipt / Proof of Payment Submission</h3>
       <p style="font-size: 13px; color: var(--text-secondary); margin: 4px 0 0 0;">
-        {% if can_upload_evidence %}
-          Upload receipts or proof of expenditure for this approved requisition.
-        {% else %}
-          This requisition is completed. Uploaded receipt and proof files are shown below.
-        {% endif %}
+        Upload receipts or proof of expenditure for this approved requisition.
       </p>
     </div>
-    <span class="badge badge-neutral">{{ evidence_items|length }} / {{ max_file_count }} files</span>
+    <span class="badge badge-neutral">max {{ max_file_count }} files</span>
   </div>
-
-  {% if evidence_items %}
-  <ul style="list-style: none; padding: 0; margin: 0 0 18px 0; display: flex; flex-direction: column; gap: 8px;">
-    {% for ev in evidence_items %}
-    <li style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
-      <div>
-        <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">{{ ev.file_name }}</span>
-        <span class="badge badge-info" style="margin-left: 6px;">{{ ev.status_display }}</span>
-        <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Uploaded {{ ev.created_at|date:"d M Y, h:i A" }}</div>
-      </div>
-      <a class="btn btn-outline btn-sm" href="{{ ev.download_url }}">Download</a>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p style="font-size: 14px; color: var(--text-muted); margin-bottom: {% if can_upload_evidence %}16px{% else %}0{% endif %};">
-    No receipt or proof of payment uploaded yet.
-  </p>
-  {% endif %}
-
-  {% if can_upload_evidence %}
   <form method="post" enctype="multipart/form-data" style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 18px;">
     {% csrf_token %}
     <label class="form-label" for="evidence_files" style="margin-bottom: 6px;">Upload Receipt / Proof of Payment <span style="color: var(--error);">*</span></label>
     <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px 0;">
-      Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Maximum {{ max_file_mb_display|default:max_file_bytes }} per file and {{ max_file_count }} files total.
+      Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Upload 1 or more files (up to {{ max_file_count }} max, {{ max_file_mb_display|default:max_file_bytes }} per file).
     </p>
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
       <input id="evidence_files" type="file" name="evidence_files" multiple required accept=".pdf,application/pdf,.jpg,.jpeg,image/jpeg,.png,image/png,.txt,text/plain" style="flex: 1; min-width: 220px; font-size: 13.5px;">
@@ -301,15 +345,18 @@
           <h3 class="req-section-title">Supporting Documents (Invoice / Quote)</h3>
         </div>
       </div>
-      <span class="badge badge-neutral">{{ attachments|length }} / {{ max_file_count }} files</span>
+      <span class="badge badge-neutral">{{ attachments|length }} file{{ attachments|length|pluralize }} uploaded &middot; max {{ max_file_count }}</span>
     </div>
 
     {% if attachments %}
     <ul style="list-style: none; padding: 0; margin: 0 0 18px 0; display: flex; flex-direction: column; gap: 8px;">
       {% for file in attachments %}
-      <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
+      <li style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);">
         <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">{{ file.file_name }}</span>
-        <a class="btn btn-outline btn-sm" href="{{ file.download_url }}">Download</a>
+        <div style="display: flex; gap: 8px;">
+          <a class="btn btn-primary btn-sm" href="{{ file.inline_url }}" target="_blank" rel="noopener">View</a>
+          <a class="btn btn-outline btn-sm" href="{{ file.download_url }}">Download</a>
+        </div>
       </li>
       {% endfor %}
     </ul>
@@ -318,9 +365,10 @@
     <div style="background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 16px;">
       <label class="form-label" for="documents" style="margin-bottom: 6px;">Attach Invoice, Quote, or Supporting Document (Optional)</label>
       <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px 0;">
-        Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Maximum {{ max_file_mb_display|default:max_file_bytes }} per file and {{ max_file_count }} files total. Selected files will be uploaded when you save or submit.
+        Accepted formats: PDF, JPG/JPEG, PNG, or TXT. Upload as many as needed (up to {{ max_file_count }} max, {{ max_file_mb_display|default:max_file_bytes }} per file). Selected files will be uploaded when you save or submit.
       </p>
       <input id="documents" type="file" name="documents" multiple accept=".pdf,application/pdf,.jpg,.jpeg,image/jpeg,.png,image/png,.txt,text/plain" style="width: 100%; font-size: 13.5px;">
+      <div id="selectedDocsList" style="margin-top: 8px; font-size: 12.5px; color: var(--brand-navy);"></div>
     </div>
 
     <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--surface-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
@@ -366,6 +414,13 @@
 {% endif %}
 
 <script>
+  function reopenProofUpload() {
+    const actions = document.getElementById('reopenProofActions');
+    const wrap = document.getElementById('proofUploadFormWrap');
+    if (actions) actions.style.display = 'none';
+    if (wrap) wrap.style.display = 'block';
+  }
+
   function copyResumeUrl(btn) {
     const url = btn ? btn.getAttribute('data-copy-url') : '';
     if (!url || !btn) return;
@@ -396,5 +451,20 @@
       fallback();
     }
   }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    const docsInput = document.getElementById('documents');
+    const docsList = document.getElementById('selectedDocsList');
+    if (docsInput && docsList) {
+      docsInput.addEventListener('change', function () {
+        if (!docsInput.files || !docsInput.files.length) {
+          docsList.textContent = '';
+          return;
+        }
+        const names = Array.from(docsInput.files).map((f) => f.name).join(', ');
+        docsList.textContent = 'Ready to upload: ' + names;
+      });
+    }
+  });
 </script>
 {% endblock %}
